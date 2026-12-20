@@ -77,3 +77,20 @@ def test_unpack_bits():
     assert stream.unpack_line(b"\xb4", 2) == [2, 3, 1, 0]
     assert stream.unpack_line(b"\xa5", 4) == [0xA, 0x5]
     assert stream.unpack_line(b"\x80", 1) == [1, 0, 0, 0, 0, 0, 0, 0]
+
+
+def test_long_command_esc_N_raster_block():
+    """PRO-10: ESC (N has a 32-bit length; payload 'F' + lines is a raster block."""
+    def esc_n(payload: bytes) -> bytes:
+        return b"\x1b(N" + len(payload).to_bytes(4, "little") + payload
+
+    order = "CQ"
+    hdr = esc("J", b"\x02") + esc("L", order.encode())
+    line = packbits.encode(b"\xc0\x03") + b"\x80"
+    body = esc_n(b"F" + line + b"\x80") + esc_n(b"F")  # C: data then empty line; Q: all empty
+    toks = stream.tokenize(hdr + body + b"\x0c")
+    assert [t.kind for t in toks] == ["esc(", "esc(", "esc(", "esc(", "ff"]
+    j = stream.parse(hdr + body + b"\x0c")
+    assert j.pages[0].lines["C"][0] == b"\xc0\x03"
+    assert j.pages[0].lines["C"][1] == b""
+    assert "Q" not in j.pages[0].lines

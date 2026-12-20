@@ -3,8 +3,9 @@
   bjparse dump   JOB [--raster]        command listing (raster summarized unless --raster)
   bjparse stats  JOB [--json]          per-page, per-channel ink statistics
   bjparse diff   JOB_A JOB_B           compare non-raster commands (what a setting changes)
-  bjparse render JOB OUTDIR [--bits K=2,C=1,...]
-                                       write one PNG per channel per page (ink = dark)
+  bjparse render JOB OUTDIR [--scale 4] [--bits K=2,C=1,...]
+                                       one coverage PNG per channel per page (ink = dark)
+                                       plus an approximate color preview
 """
 
 from __future__ import annotations
@@ -98,8 +99,8 @@ def cmd_stats(ns) -> int:
     for p in st["pages"]:
         print(f"page {p['index']}: height {p['height']} lines")
         for ch, c in p["channels"].items():
-            print(f"  {ch!r}: bits={c['bits']} lines_with_data={c['lines_with_data']} "
-                  f"y={c['y_range']} width={c['max_width_px']}px "
+            print(f"  {ch!r}: bits={c['bits']} inked_lines={c['inked_lines']} "
+                  f"bbox(x0,y0,x1,y1)={c['bbox_xyxy']} "
                   f"levels={c['inked_pixels_by_level']}")
     for w in st["warnings"]:
         print("WARNING:", w)
@@ -124,30 +125,58 @@ def cmd_diff(ns) -> int:
     return 0
 
 
+# Rough transmittance (R, G, B) of each ink at full coverage, for previews only.
+# Channel meanings are hypotheses until confirmed (docs/protocol/).
+PREVIEW_INKS = {
+    "C": (0.05, 0.60, 0.90), "M": (0.85, 0.05, 0.45), "Y": (1.00, 0.92, 0.05),
+    "K": (0.08, 0.08, 0.08), "k": (0.05, 0.05, 0.06), "c": (0.55, 0.85, 0.97),
+    "m": (0.97, 0.60, 0.82), "R": (0.92, 0.12, 0.10), "H": (0.45, 0.45, 0.45),
+}
+
+
 def cmd_render(ns) -> int:
-    from PIL import Image  # only needed here
+    import numpy as np
+    from PIL import Image
 
     job = stream.parse(Path(ns.job).read_bytes())
     bits = job.bits_for()
     bits.update(_parse_bits(ns.bits))
     out = Path(ns.outdir)
     out.mkdir(parents=True, exist_ok=True)
+    s = max(1, ns.scale)
     for p in job.pages:
-        for ch, rows in sorted(p.lines.items()):
+        H = p.height // s
+        W = 0
+        cover = {}
+        for ch in sorted(p.lines):
             b = bits.get(ch, 1)
-            maxv = (1 << b) - 1
-            width = max((len(stream.unpack_line(r, b)) for r in rows.values()), default=0)
-            if not width:
+            a = stream.plane(p, ch, b)
+            if not a.size or not a.any():
                 continue
-            img = Image.new("L", (width, p.height), 255)
-            px = img.load()
-            for y, r in rows.items():
-                for x, v in enumerate(stream.unpack_line(r, b)):
-                    if v:
-                        px[x, y] = 255 - (v * 255) // maxv
+            maxv = (1 << b) - 1
+            # Block-average coverage (0..1) at 1/scale resolution.
+            h, w = (a.shape[0] // s) * s, (a.shape[1] // s) * s
+            cov = (a[:h, :w].reshape(h // s, s, w // s, s).mean(axis=(1, 3)) / maxv)
+            cover[ch] = cov
+            W = max(W, cov.shape[1])
+            img = Image.fromarray((255 - np.clip(cov * 255 * ns.gain, 0, 255)).astype(np.uint8))
             name = f"page{p.index}_ch{ord(ch):02x}_{ch if ch.isalnum() else 'x'}.png"
             img.save(out / name)
-            print(f"wrote {out / name} ({width}x{p.height}, {b} bit)")
+            print(f"wrote {out / name} ({img.width}x{img.height}, 1/{s} scale, {b} bit)")
+        # Approximate color composite of the known inks.
+        rgb = np.ones((H, W, 3))
+        for ch, cov in cover.items():
+            t = PREVIEW_INKS.get(ch)
+            if t is None:
+                continue
+            c = np.zeros((H, W))
+            c[:cov.shape[0], :cov.shape[1]] = np.clip(cov[:H], 0, 1)
+            rgb *= 1 - c[..., None] * (1 - np.array(t))
+        comp = Image.fromarray((rgb * 255).astype(np.uint8))
+        comp.save(out / f"page{p.index}_preview.png")
+        skipped = sorted(set(cover) - set(PREVIEW_INKS))
+        print(f"wrote {out / f'page{p.index}_preview.png'} (approximate colors; "
+              f"not included: {''.join(skipped) or 'none'})")
     return 0
 
 
@@ -172,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("job")
     p.add_argument("outdir")
     p.add_argument("--bits", help="override bits per channel, e.g. K=2,C=2")
+    p.add_argument("--scale", type=int, default=4, help="downscale factor (default 4)")
+    p.add_argument("--gain", type=float, default=1.0, help="darken channel planes for visibility")
     p.set_defaults(fn=cmd_render)
     ns = ap.parse_args(argv)
     return ns.fn(ns)

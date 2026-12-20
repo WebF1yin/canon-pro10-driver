@@ -3,6 +3,8 @@
 Framing, as used by Gutenprint's print-canon.c (verify against PRO-10 captures):
 
   ESC ( <cmd> <len16 LE> <len bytes>   most commands, including raster data
+  ESC ( N <len32 LE> <len bytes>       PRO-10 (not in Gutenprint): 32-bit-length wrapper;
+                                        payload byte 0 is a sub-command ('F' = raster block)
   ESC [ <cmd> <len16 LE> <len bytes>   ESC [K = reset / enter control mode
   ESC @                                 end of job
   BJLSTART\\n ... BJLEND\\n              plain-text control block (after ESC [K 00 1f)
@@ -34,6 +36,7 @@ ESC_PAREN_NAMES = {
     "$": "SetDuplex",
     "A": "RasterLine",
     "F": "RasterBlock",
+    "N": "LongCommand (32-bit length)",
     "I": "MultiRasterEnable",
     "J": "MultiRasterLinesPerBlock",
     "L": "MultiRasterChannelOrder",
@@ -88,13 +91,24 @@ class Token:
 
     @property
     def is_raster(self) -> bool:
-        return self.kind == "esc(" and self.cmd in ("A", "F")
+        return self.kind == "esc(" and (self.cmd in ("A", "F") or self.block_payload is not None)
+
+    @property
+    def block_payload(self) -> bytes | None:
+        """Line data of a multi-raster block: ESC (F, or ESC (N with sub-command 'F'."""
+        if self.kind != "esc(":
+            return None
+        if self.cmd == "F":
+            return self.data
+        if self.cmd == "N" and self.data[:1] == b"F":
+            return self.data[1:]
+        return None
 
     def signature(self) -> tuple:
         """Identity for diffing: raster payloads are reduced to their channel."""
         if self.cmd == "A" and self.kind == "esc(":
             return (self.kind, "A", self.data[:1])
-        if self.cmd == "F" and self.kind == "esc(":
+        if self.block_payload is not None:
             return (self.kind, "F")
         return (self.kind, self.cmd, self.data, self.text)
 
@@ -114,13 +128,18 @@ def tokenize(buf: bytes) -> list[Token]:
                     toks.append(Token(i, "truncated", data=buf[i:]))
                     break
                 cmd = chr(buf[i + 2])
-                ln = buf[i + 3] | (buf[i + 4] << 8)
-                end = i + 5 + ln
+                kind = "esc(" if nb == 0x28 else "esc["
+                # ESC (N carries a 32-bit length (PRO-10 captures); all others 16-bit.
+                hdr = 7 if (kind == "esc(" and cmd == "N") else 5
+                if i + hdr > n:
+                    toks.append(Token(i, "truncated", cmd=cmd, data=buf[i:]))
+                    break
+                ln = int.from_bytes(buf[i + 3:i + hdr], "little")
+                end = i + hdr + ln
                 if end > n:
                     toks.append(Token(i, "truncated", cmd=cmd, data=buf[i:]))
                     break
-                kind = "esc(" if nb == 0x28 else "esc["
-                toks.append(Token(i, kind, cmd=cmd, data=buf[i + 5:end]))
+                toks.append(Token(i, kind, cmd=cmd, data=buf[i + hdr:end]))
                 i = end
                 continue
             if nb == 0x40:
@@ -200,6 +219,8 @@ def decode_args(tok: Token) -> dict:
         return {"channel": chr(d[0]), "bytes": len(d) - 1}
     if c == "F":
         return {"bytes": len(d)}
+    if c == "N" and d:
+        return {"sub": chr(d[0]), "bytes": len(d) - 1}
     return {}
 
 
@@ -278,15 +299,16 @@ def parse(buf: bytes) -> Job:
         elif t.cmd == "A" and t.data:
             line, _ = packbits.decode(t.data[1:])
             page.put(chr(t.data[0]), y, line)
-        elif t.cmd == "F":
+        elif t.block_payload is not None:
+            data = t.block_payload
             order = job.channel_order
             if not order:
                 job.warnings.append(f"ESC (F at {t.offset} before ESC (L; channel unknown")
                 order = "?"
             ch = order[block_index % len(order)]
             pos, k = 0, 0
-            while pos < len(t.data):
-                line, used = packbits.decode(t.data[pos:], stop_at_0x80=True)
+            while pos < len(data):
+                line, used = packbits.decode(data[pos:], stop_at_0x80=True)
                 page.put(ch, y + k, line)
                 pos += used
                 k += 1
@@ -311,24 +333,47 @@ def unpack_line(line: bytes, bits: int) -> list[int]:
     return out
 
 
+def unpack_np(line: bytes, bits: int):
+    """Vectorized unpack_line: MSB-first packed values as a uint8 numpy array."""
+    import numpy as np
+
+    a = np.frombuffer(line, np.uint8)
+    if bits == 8:
+        return a
+    shifts = np.arange(8 - bits, -1, -bits, dtype=np.uint8)
+    return ((a[:, None] >> shifts) & ((1 << bits) - 1)).ravel()
+
+
+def plane(page: Page, ch: str, bits: int):
+    """One channel of a page as a (height, width) uint8 array of dot levels."""
+    import numpy as np
+
+    rows = page.lines.get(ch, {})
+    per_byte = 8 // bits if bits < 8 else 1
+    width = max((len(r) for r in rows.values()), default=0) * per_byte
+    arr = np.zeros((page.height, width), np.uint8)
+    for y, r in rows.items():
+        if r:
+            v = unpack_np(r, bits)
+            arr[y, :len(v)] = v
+    return arr
+
+
 def channel_stats(page: Page, bits: dict[str, int]) -> dict[str, dict]:
+    """Per channel: dot counts per level and the bounding box of inked pixels."""
+    import numpy as np
+
     stats = {}
-    for ch, rows in sorted(page.lines.items()):
+    for ch in sorted(page.lines):
         b = bits.get(ch, 1)
-        hist: dict[int, int] = {}
-        width = 0
-        for line in rows.values():
-            vals = unpack_line(line, b)
-            width = max(width, len(vals))
-            for v in vals:
-                if v:
-                    hist[v] = hist.get(v, 0) + 1
-        ys = sorted(rows)
+        a = plane(page, ch, b)
+        counts = np.bincount(a.ravel(), minlength=1 << min(b, 8)) if a.size else np.zeros(1)
+        ys = np.flatnonzero(a.any(axis=1)) if a.size else []
+        xs = np.flatnonzero(a.any(axis=0)) if a.size else []
         stats[ch] = {
             "bits": b,
-            "lines_with_data": sum(1 for r in rows.values() if any(r)),
-            "y_range": (ys[0], ys[-1]) if ys else None,
-            "max_width_px": width,
-            "inked_pixels_by_level": dict(sorted(hist.items())),
+            "inked_lines": int(len(ys)),
+            "bbox_xyxy": (int(xs[0]), int(ys[0]), int(xs[-1]), int(ys[-1])) if len(ys) else None,
+            "inked_pixels_by_level": {int(k): int(v) for k, v in enumerate(counts) if k and v},
         }
     return stats
