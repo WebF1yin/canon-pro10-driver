@@ -7,54 +7,123 @@ PROVENANCE). **[?]** guess.
 
 ## Confirmed from Canon driver captures [P]
 
-Source: `captures/2026-12-20/*` (Photo Paper Pro Platinum, Letter, quality code 02).
-Driver version not yet recorded.
+Sources: `captures/2026-12-20/` — batch 01 (18 jobs, 4x6, PDF from Edge at actual
+size, see `captures/batches/01-baseline.md`) and three earlier Letter jobs.
+Canon PRO-10 series driver **1.06** (`p86l-win-pro_10-1_06-ea32_2.exe`,
+sha256 `effcf810…f5dba3`). All 18 batch jobs decode with zero unframed bytes, and
+the decoded media/quality/borderless settings match the print order exactly.
 
-**Job wrapper:** each job starts with two IVEC XML documents and ends with one.
-No settings in them; all settings are in the binary commands.
+**Job wrapper:** two IVEC XML documents at the start, one at the end. No
+settings in them; all settings are in the binary commands.
 
 ```
 <ivec:operation>StartJob</ivec:operation> jobID=00000001 bidi=0
 <ivec:operation>VendorCmd</ivec:operation> vcn:ijoperation=ModeShift vcn:ijmode=1
 ESC [K 00 1f, BJLSTART ControlMode=Common SetTime=YYYYMMDDhhmmss BJLEND, ESC [K 00 0f
 ESC (b 01                     compression on
-ESC (c 30 1e 02               model 3?, media 0x1e (Pro Platinum, as Gutenprint), 02 = quality?
-ESC (d 04 b0 04 b0            1200 x 1200 dpi
-ESC (t 80 80 01 + 11 x (02 00 04|03)   11 slots, 2 bits each; slots 0-8: 4 levels, 9-10: 3 levels
-ESC (p [46]                   geometry, units 1/600 in: paper 5100x6600 (Letter), printable 4800x6412
-ESC (P 00 0d 00 43 01 00 01 00 ff   0d = Letter, 43 = Pro Platinum (Pro9500mk2 used 33)
-ESC (l 34 24 00               media 0x24 (Pro Platinum, as Gutenprint)
-ESC (q 01, ESC (I 01, ESC (J 10 (16 lines/block), ESC (m 00, ESC (r 62 00
-ESC (e n                      skip blank lines (before and between raster bands)
-ESC (L "CMYKcmRkHPQ"          11 raster channels
-ESC (N <len32> 'F' <lines>    one block per channel in ESC (L order, 16 PackBits lines,
-                              each ended by 0x80; payload 'F' alone = all 16 lines blank
+ESC (c 30 <media> <quality>   30 = Gutenprint model_id 3; quality 02 Standard, 03 High
+ESC (d <ydpi BE16> <xdpi BE16>
+ESC (t 80 80 01 + 11 slots    ink formats (table below)
+ESC (p [46]                   geometry (below)
+ESC (P 00 <size> 00 <media> 01 00 01 00 ff
+ESC (l 34 <media> 00          34 = model_id 3 << 4 | slot 4 (rear tray)
+ESC (q 01, ESC (I 01, ESC (J <lines/block>, ESC (m 00, ESC (r 62 00
+ESC (e <n BE16>               skip n *blocks* (top margin and blank bands)
+ESC (L <channel letters>
+ESC (N <len32> 'F' <lines>    one block per channel in ESC (L order
+...
 ESC (e 00 01, 0x0c, ESC (b 00, ESC @
 <ivec:operation>EndJob</ivec:operation>
 ```
 
+A blank page (job #1) has the full header and no raster commands at all.
+
+### Media modes
+
+| Media | `(c` | `(l` | `(P` media | dpi | lines/block | `ESC (t` slots | `ESC (L` |
+|---|---|---|---|---|---|---|---|
+| Pro Platinum | `30 1e 02` | `34 24 00` | `33` (4x6), `43` (Letter) | 1200 | 16 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` |
+| Glossy II | `30 1d 02` | `34 23 00` | `32` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
+| Matte | `30 0a 02` | `34 10 00` | `1c` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
+| Plain | `30 00 02` | `34 00 00` | `00` | 600 | 8 | 10 × `24 00 06`, empty | `CMYKcmRkHP` |
+
+- The `(c`/`(l`/`(P` media codes are **exactly Gutenprint's existing entries**
+  `PhotoProPlat`, `PhotoPlusGloss2`, `PhotopaperMatte` and `Plain` — except that
+  Pro Platinum on **Letter** sent `(P` media `43`, not `33`. Gutenprint has other
+  per-model, per-size `(P` exceptions; this is one more (rule unknown, see open questions).
+- **Quality High** (`(c` byte 3 = `03`) changes nothing else: job #16's raster is
+  byte-identical to job #8 (Standard). The printer does the extra passes itself.
+- `ESC (P` size `34` = 4x6, `0d` = Letter (Gutenprint's codes). `ESC (t` header
+  `80 80 01` is Gutenprint's default.
+
+### Geometry
+
+`ESC (p` has **exactly Gutenprint's `setPageMargins2` layout** (46 bytes):
+printable length BE16 and width BE16 in 1/60 in, padding, unit 600, then BE32
+left, top, area width, area length, 0, 0, paper width, paper length (1/600 in).
+
+| | first fields | left | top | area | paper |
+|---|---|---|---|---|---|
+| 4x6 bordered | `01 56` `00 e0` (342, 224) | 80 | 70 | 2240 × 3412 | 2400 × 3600 |
+| 4x6 borderless | 0, 0 | −66 | −47 | 2533 × 3766 | 2400 × 3600 |
+
+Bordered margins: left/right 80, top 70, bottom 118 (1/600 in), matching the
+"Windows seems to use 9.6 / 8.4 pt" comment in Gutenprint. Borderless overspill
+is 66 left, 67 right, 47 top, 119 bottom; Gutenprint's generic borderless values
+(−8/−8/−6/−15 pt = −66/−66/−50/−125) are close but not equal.
+
+**`ESC (e` counts blocks in multi-raster mode** (16 lines at 1200 dpi, 8 at 600
+dpi: 1/75 in either way). Gutenprint already divides its top margin by lines per
+block. With this, every decoded patch lands within ~0.02 in of where the chart
+puts it, on all media, bordered and borderless. Canon's driver also uses
+`ESC (e n` mid-page to skip blank bands; Gutenprint instead sends every block.
+
 **`ESC (N` is new**: Gutenprint doesn't know it. It's the only command with a
 **32-bit** length (`ESC ( N <len32 LE>`). Every one seen has sub-command `F` (a
-raster block). The 32-bit framing accounts for every byte of all three captures.
+raster block, `F` alone = all lines blank). Gutenprint sends `ESC (F` with a
+16-bit length instead; whether the PRO-10 accepts that is for the replay tests.
 
-**Channels** (`ESC (L` order; levels from `ESC (t`, assuming non-empty slots map in order):
+### Raster formats
 
-| Ch | Levels | Ink | Evidence |
-|---|---|---|---|
-| C | 4 | Cyan [?] | |
-| M | 4 | Magenta [?] | |
-| Y | 4 | Yellow [?] | |
-| K | 4 | Matte Black [?] | empty on Pro Platinum |
-| c | 4 | Photo Cyan [?] | |
-| m | 4 | Photo Magenta [?] | |
-| R | 4 | Red [?] | used only in red-ish patches |
-| k | 4 | **Photo Black** [P] | browser header/footer text is printed in k |
-| H | 4 | Gray [?] | |
-| P | 3 | ? | follows image content, image area only |
-| Q | 3 | Chroma Optimizer [?] | covers every inked area evenly, text included |
+- `02 00 04` / `02 00 03`: 2 bits per pixel, MSB first, values 0–3 / 0–2.
+- `04 00 10`: 4 bits per pixel (two per byte, high nibble first). Declares 16
+  levels; values seen go up to 8 (k on matte), mostly 1–3.
+- `24 00 06` (packed flag 0x20, 6 levels): **3 pixels per byte**, proven by
+  geometry. **Not** Gutenprint's base-6 guess (`twelve2eight2`): Canon sends
+  codes up to 237. Codes 0–26 are three base-3 digits, one per pixel (levels
+  0–2): highlights use exactly 1, 3, 9 (one dot), 4, 10, 12, 13 and up to 26 (all
+  three at 2). Codes 27–237 carry the upper levels through a table we don't
+  have yet; saturated solids use 237/234/236/228, slightly lighter solids
+  224/194/166. `bjparse` decodes ≥ 27 provisionally as digit + 3. The real
+  table is a Phase 7 item (it must be in the driver), or a gray ramp on plain
+  paper will show the order codes appear in.
 
-Only levels 1 and 2 seen so far; level 1 dominates. 11 channels for 10 inks,
-so one channel is still unexplained.
+### Channels
+
+| Ch | Ink | Evidence |
+|---|---|---|
+| C | Cyan [P] | dark tones of gray ramp; green/blue patches; not in highlights |
+| M | Magenta [P] | single_magenta, red, blue |
+| Y | Yellow [P] | single_yellow is ~100 % Y |
+| K | **Matte Black** [P] | plain paper only (single_black/plain is ~100 % K); empty on glossy and on Matte Photo Paper |
+| c | Photo Cyan [P] | highlights of gray ramp; sRGB cyan is mostly c |
+| m | Photo Magenta [P] | highlights; skin tones |
+| R | Red [P] | single_red: R 0.28, M 0.18 |
+| k | **Photo Black** [P] | single_black on Pro Platinum is pure k; also used on Matte Photo Paper (!) |
+| H | Gray [P] | single_gray50 is mostly H; gray ramp midtones |
+| P | Chroma Optimizer, layer 1 [P/?] | glossy media only (Pro Platinum, Glossy II); none on matte or plain |
+| Q | Chroma Optimizer, layer 2 [P/?] | Pro Platinum only |
+
+Uppercase = full-strength ink, lowercase = light/photo version, as in Gutenprint.
+The black patch on glossy paper uses k alone: no CMY under it.
+
+**P and Q (Chroma Optimizer).** The printer has 10 inks and CO is the only one
+not otherwise accounted for, so both are CO data. On Pro Platinum's gray ramp
+P is highest in light tones (0.24 of max at 80 % white) and falls to 0 at black,
+while Q rises with density (0 in highlights → 0.15 at black). So P evens out
+gloss where there is little ink and Q coats the dense areas. Glossy II gets only
+P (600 dpi, packed format) and Matte/Plain get neither. Blank paper gets no CO
+in any mode (driver default, presumably "Auto").
 
 ## Printer facts [P] (IPP Get-Printer-Attributes, 2026-12-20)
 
@@ -104,7 +173,7 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
 | `ESC (b` | SetDataCompression | `01` = PackBits on, `00` at end of job |
 | `ESC (c` | SetColor | |
 | `ESC (d` | SetResolution | ydpi BE16, xdpi BE16 |
-| `ESC (e` | AdvancePaper | skip n raster lines (BE16 or BE32) |
+| `ESC (e` | AdvancePaper | skip n raster lines (BE16 or BE32); **n blocks** in multi-raster mode [P] |
 | `ESC (g` | SetPageMargins | |
 | `ESC (l` | SetTray | media source / type |
 | `ESC (m` | SetPrintMode | |
@@ -129,11 +198,20 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
 - `ESC (t` has a fixed number of slots whose layout varies by printer family.
   Gutenprint fills `ESC (L` from the non-empty slots in slot order.
 - Gutenprint channel letters: `C M Y K` (dark), `c m y k` (light / photo black),
-  `H` (gray?), `R`, `G`. PRO-10 mapping: **unknown, Phase 3**.
+  `H` (gray?), `R`, `G`. PRO-10 mapping: see the channel table above.
 
 ## Open questions
 
-- Does the printer *need* the IVEC XML wrapper? (M1 replay, then a replay with it stripped.)
-- Channel letters for Red, Gray, Matte vs Photo Black, Chroma Optimizer.
-- Bits and levels per ink in each mode; meaning of each level (dot size).
-- How Chroma Optimizer coverage is computed (Canon's *Auto* vs *Overall*?).
+- Does the printer *need* the IVEC XML wrapper? Does it accept Gutenprint's
+  16-bit `ESC (F` instead of `ESC (N … F`? (M1 replay, then edited replays.)
+- **Black on Matte Photo Paper:** Canon's driver sends it in `k` (Photo Black)
+  and leaves `K` empty. Either the printer routes `k` to Matte Black when the
+  media code is matte, or Canon really uses Photo Black on that paper. A real
+  print would settle it (Matte Black looks much deeper on matte paper).
+- The `24 00 06` code table above level 2.
+- What the `04 00 10` levels mean (dot sizes / counts), and why k reaches 8.
+- Rule for `ESC (P` media `33` vs `43` on Pro Platinum (4x6 vs Letter): which
+  sizes get which.
+- How the CO amount is computed, and what the driver's Chroma Optimizer
+  setting (Auto / Overall) changes.
+- Luster, Semi-gloss and fine-art media codes (not captured yet).

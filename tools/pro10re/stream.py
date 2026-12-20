@@ -17,6 +17,20 @@ Raster data comes in one of two layouts:
   multi-line   ESC (I 01, ESC (J <lines per block>, ESC (L <channel letters>, then
                ESC (F blocks: one per channel in ESC (L order, each holding
                <lines per block> PackBits lines, each terminated by 0x80.
+               In this mode ESC (e counts whole blocks, not lines (Gutenprint
+               divides the top margin by lines per block; PRO-10 captures
+               confirm it, for the top margin and blank bands mid-page).
+
+Pixel formats come from the ESC (t slots: <info> <?> <levels>, where info
+bits 0-4 are bits per pixel and bit 5 (0x20) means "packed": several pixels
+in one byte (Gutenprint: 5 pixels of 3 levels, or 3 pixels of 5 or 6 levels,
+as base-<levels> digits, first pixel most significant).
+
+PRO-10 "24 00 06" (3 pixels, 6 levels) is NOT base-6: Canon sends codes up to
+237. Codes 0..26 are three base-3 digits, one per pixel (levels 0..2), which
+is certain from highlights. Codes >= 27 carry the upper levels through a table
+not yet known; they decode here *provisionally* as digit + 3 (see
+docs/protocol/README.md). Good enough for coverage previews, not for levels.
 
 Everything here is a hypothesis taken from Gutenprint until a PRO-10 capture
 confirms it; record confirmations in docs/protocol/.
@@ -253,18 +267,21 @@ class Job:
     resolution: tuple[int, int] | None = None
     warnings: list[str] = field(default_factory=list)
 
-    def bits_for(self) -> dict[str, int]:
-        """Best guess at bits per pixel per channel.
+    def formats_for(self) -> dict[str, "PixFmt"]:
+        """Best guess at the pixel format of each channel.
 
         ESC (t has a fixed number of ink slots whose layout varies by printer
         family. Gutenprint builds the ESC (L channel order from the non-empty
         slots in slot order, so the k-th non-empty slot is taken to be the k-th
-        channel in ESC (L. Unverified for the PRO-10: override with --bits.
+        channel in ESC (L. Consistent with every PRO-10 capture so far.
         """
         used = [f for f in self.ink_formats if f["bits"]]
         if self.channel_order and len(used) == len(self.channel_order):
-            return {ch: f["bits"] for ch, f in zip(self.channel_order, used)}
+            return {ch: PixFmt.from_slot(f) for ch, f in zip(self.channel_order, used)}
         return {}
+
+    def bits_for(self) -> dict[str, int]:
+        return {ch: f.bits for ch, f in self.formats_for().items()}
 
 
 def parse(buf: bytes) -> Job:
@@ -273,6 +290,7 @@ def parse(buf: bytes) -> Job:
     page = Page(0)
     y = 0
     block_index = 0
+    multiraster = False
     for t in toks:
         if t.kind == "truncated":
             job.warnings.append(f"truncated command at offset {t.offset}")
@@ -294,8 +312,10 @@ def parse(buf: bytes) -> Job:
             job.channel_order = a["order"]
         elif t.cmd == "J":
             job.lines_per_block = a["lines_per_block"]
+        elif t.cmd == "I":
+            multiraster = bool(a.get("enable"))
         elif t.cmd == "e":
-            y += a["lines"]
+            y += a["lines"] * (job.lines_per_block if multiraster and job.lines_per_block else 1)
         elif t.cmd == "A" and t.data:
             line, _ = packbits.decode(t.data[1:])
             page.put(chr(t.data[0]), y, line)
@@ -333,47 +353,106 @@ def unpack_line(line: bytes, bits: int) -> list[int]:
     return out
 
 
-def unpack_np(line: bytes, bits: int):
-    """Vectorized unpack_line: MSB-first packed values as a uint8 numpy array."""
+@dataclass(frozen=True)
+class PixFmt:
+    """How one channel's pixels are stored in a decoded raster line."""
+
+    bits: int = 1
+    base: int = 0    # > 0: packed, several pixels as base-`base` digits per byte
+    levels: int = 0  # ESC (t level count (values 0..levels-1); 0 = unknown
+
+    @classmethod
+    def from_slot(cls, f: dict) -> "PixFmt":
+        return cls(f["bits"], f["levels"] if f["packed"] else 0, f["levels"])
+
+    @classmethod
+    def parse(cls, s: str | int | "PixFmt") -> "PixFmt":
+        """'2' -> 2 bit; '4/6' -> 4-bit values packed base 6 (3 pixels per byte)."""
+        if isinstance(s, PixFmt):
+            return s
+        if isinstance(s, int):
+            return cls(s)
+        bits, _, base = str(s).partition("/")
+        return cls(int(bits), int(base or 0), int(base or 0))
+
+    @property
+    def per_byte(self) -> int:
+        if self.base:
+            n = 1
+            while self.base ** (n + 1) <= 256:
+                n += 1
+            return n
+        return 8 // self.bits if self.bits < 8 else 1
+
+    @property
+    def max_value(self) -> int:
+        if self.levels:
+            return self.levels - 1
+        if self.base:
+            return self.base - 1
+        return (1 << self.bits) - 1
+
+    def __str__(self) -> str:
+        return f"{self.bits}/{self.base}" if self.base else str(self.bits)
+
+
+def unpack_np(line: bytes, fmt: "int | str | PixFmt"):
+    """Vectorized unpack_line, also handling packed formats: uint8 numpy array."""
     import numpy as np
 
+    fmt = PixFmt.parse(fmt)
     a = np.frombuffer(line, np.uint8)
-    if bits == 8:
+    if fmt.base == 6:
+        # Canon 3-pixel 6-level code: exact below 27, provisional above.
+        t = a % 27
+        digits = np.stack([t // 9, (t // 3) % 3, t % 3], axis=1)
+        return (digits + np.where(a >= 27, 3, 0)[:, None]).astype(np.uint8).ravel()
+    if fmt.base:
+        n = fmt.per_byte
+        div = fmt.base ** np.arange(n - 1, -1, -1)
+        return ((a[:, None].astype(np.int32) // div) % fmt.base).astype(np.uint8).ravel()
+    if fmt.bits == 8:
         return a
-    shifts = np.arange(8 - bits, -1, -bits, dtype=np.uint8)
-    return ((a[:, None] >> shifts) & ((1 << bits) - 1)).ravel()
+    shifts = np.arange(8 - fmt.bits, -1, -fmt.bits, dtype=np.uint8)
+    return ((a[:, None] >> shifts) & ((1 << fmt.bits) - 1)).ravel()
 
 
-def plane(page: Page, ch: str, bits: int):
+def plane(page: Page, ch: str, fmt: "int | str | PixFmt"):
     """One channel of a page as a (height, width) uint8 array of dot levels."""
     import numpy as np
 
+    fmt = PixFmt.parse(fmt)
     rows = page.lines.get(ch, {})
-    per_byte = 8 // bits if bits < 8 else 1
-    width = max((len(r) for r in rows.values()), default=0) * per_byte
+    width = max((len(r) for r in rows.values()), default=0) * fmt.per_byte
     arr = np.zeros((page.height, width), np.uint8)
     for y, r in rows.items():
         if r:
-            v = unpack_np(r, bits)
+            v = unpack_np(r, fmt)
             arr[y, :len(v)] = v
     return arr
 
 
-def channel_stats(page: Page, bits: dict[str, int]) -> dict[str, dict]:
-    """Per channel: dot counts per level and the bounding box of inked pixels."""
+def channel_stats(page: Page, fmts: dict) -> dict[str, dict]:
+    """Per channel: dot counts per level and the bounding box of inked pixels.
+
+    fmts maps channel -> PixFmt (or bits as int, or a '4/6' string).
+    """
     import numpy as np
 
     stats = {}
     for ch in sorted(page.lines):
-        b = bits.get(ch, 1)
-        a = plane(page, ch, b)
-        counts = np.bincount(a.ravel(), minlength=1 << min(b, 8)) if a.size else np.zeros(1)
+        f = PixFmt.parse(fmts.get(ch, 1))
+        a = plane(page, ch, f)
+        counts = np.bincount(a.ravel()) if a.size else np.zeros(1)
         ys = np.flatnonzero(a.any(axis=1)) if a.size else []
         xs = np.flatnonzero(a.any(axis=0)) if a.size else []
         stats[ch] = {
-            "bits": b,
+            "format": str(f),
             "inked_lines": int(len(ys)),
             "bbox_xyxy": (int(xs[0]), int(ys[0]), int(xs[-1]), int(ys[-1])) if len(ys) else None,
             "inked_pixels_by_level": {int(k): int(v) for k, v in enumerate(counts) if k and v},
+            # Mean dot level over the bbox, as a fraction of the top level.
+            "mean_level_in_bbox": (float(a[ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1].mean() / f.max_value)
+                                   if len(ys) else 0.0),
         }
     return stats

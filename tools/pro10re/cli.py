@@ -3,7 +3,7 @@
   bjparse dump   JOB [--raster]        command listing (raster summarized unless --raster)
   bjparse stats  JOB [--json]          per-page, per-channel ink statistics
   bjparse diff   JOB_A JOB_B           compare non-raster commands (what a setting changes)
-  bjparse render JOB OUTDIR [--scale 4] [--bits K=2,C=1,...]
+  bjparse render JOB OUTDIR [--scale 4] [--bits K=2,P=4/6,...]
                                        one coverage PNG per channel per page (ink = dark)
                                        plus an approximate color preview
 """
@@ -59,29 +59,30 @@ def cmd_dump(ns) -> int:
     return 0
 
 
-def _stats(job: stream.Job, bits_override: dict[str, int]) -> dict:
-    bits = job.bits_for()
-    bits.update(bits_override)
+def _stats(job: stream.Job, fmt_override: dict[str, stream.PixFmt]) -> dict:
+    fmts = job.formats_for()
+    fmts.update(fmt_override)
     return {
         "resolution": job.resolution,
         "channel_order": job.channel_order,
         "lines_per_block": job.lines_per_block,
         "ink_formats": job.ink_formats,
-        "bits_assumed": bits,
+        "formats_assumed": {ch: str(f) for ch, f in fmts.items()},
         "pages": [
-            {"index": p.index, "height": p.height, "channels": stream.channel_stats(p, bits)}
+            {"index": p.index, "height": p.height, "channels": stream.channel_stats(p, fmts)}
             for p in job.pages
         ],
         "warnings": job.warnings,
     }
 
 
-def _parse_bits(s: str | None) -> dict[str, int]:
-    out: dict[str, int] = {}
+def _parse_bits(s: str | None) -> dict[str, stream.PixFmt]:
+    """'K=2,P=4/6' -> {'K': 2 bit, 'P': 4-bit values packed base 6}."""
+    out: dict[str, stream.PixFmt] = {}
     for item in (s or "").split(","):
         if item:
             k, v = item.split("=")
-            out[k] = int(v)
+            out[k] = stream.PixFmt.parse(v)
     return out
 
 
@@ -94,14 +95,14 @@ def cmd_stats(ns) -> int:
     print(f"resolution (x,y): {st['resolution']}  channel order: {st['channel_order']!r}  "
           f"lines/block: {st['lines_per_block']}")
     for i, f in enumerate(st["ink_formats"]):
-        print(f"  ESC (t ink #{i}: bits={f['bits']} levels={f['levels']} "
+        print(f"  ESC (t slot #{i}: bits={f['bits']} levels={f['levels']} "
               f"packed={f['packed']} mid=0x{f['mid']:02x}")
     for p in st["pages"]:
         print(f"page {p['index']}: height {p['height']} lines")
         for ch, c in p["channels"].items():
-            print(f"  {ch!r}: bits={c['bits']} inked_lines={c['inked_lines']} "
+            print(f"  {ch!r}: fmt={c['format']} inked_lines={c['inked_lines']} "
                   f"bbox(x0,y0,x1,y1)={c['bbox_xyxy']} "
-                  f"levels={c['inked_pixels_by_level']}")
+                  f"mean={c['mean_level_in_bbox']:.3f} levels={c['inked_pixels_by_level']}")
     for w in st["warnings"]:
         print("WARNING:", w)
     return 0
@@ -139,8 +140,8 @@ def cmd_render(ns) -> int:
     from PIL import Image
 
     job = stream.parse(Path(ns.job).read_bytes())
-    bits = job.bits_for()
-    bits.update(_parse_bits(ns.bits))
+    fmts = job.formats_for()
+    fmts.update(_parse_bits(ns.bits))
     out = Path(ns.outdir)
     out.mkdir(parents=True, exist_ok=True)
     s = max(1, ns.scale)
@@ -149,11 +150,11 @@ def cmd_render(ns) -> int:
         W = 0
         cover = {}
         for ch in sorted(p.lines):
-            b = bits.get(ch, 1)
-            a = stream.plane(p, ch, b)
+            f = stream.PixFmt.parse(fmts.get(ch, 1))
+            a = stream.plane(p, ch, f)
             if not a.size or not a.any():
                 continue
-            maxv = (1 << b) - 1
+            maxv = f.max_value
             # Block-average coverage (0..1) at 1/scale resolution.
             h, w = (a.shape[0] // s) * s, (a.shape[1] // s) * s
             cov = (a[:h, :w].reshape(h // s, s, w // s, s).mean(axis=(1, 3)) / maxv)
@@ -162,7 +163,7 @@ def cmd_render(ns) -> int:
             img = Image.fromarray((255 - np.clip(cov * 255 * ns.gain, 0, 255)).astype(np.uint8))
             name = f"page{p.index}_ch{ord(ch):02x}_{ch if ch.isalnum() else 'x'}.png"
             img.save(out / name)
-            print(f"wrote {out / name} ({img.width}x{img.height}, 1/{s} scale, {b} bit)")
+            print(f"wrote {out / name} ({img.width}x{img.height}, 1/{s} scale, format {f})")
         # Approximate color composite of the known inks.
         rgb = np.ones((H, W, 3))
         for ch, cov in cover.items():
@@ -191,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("stats")
     p.add_argument("job")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--bits", help="override bits per channel, e.g. K=2,C=2")
+    p.add_argument("--bits", help="override channel formats, e.g. K=2,P=4/6 (4 bit packed base 6)")
     p.set_defaults(fn=cmd_stats)
     p = sub.add_parser("diff")
     p.add_argument("a")
@@ -200,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("render")
     p.add_argument("job")
     p.add_argument("outdir")
-    p.add_argument("--bits", help="override bits per channel, e.g. K=2,C=2")
+    p.add_argument("--bits", help="override channel formats, e.g. K=2,P=4/6 (4 bit packed base 6)")
     p.add_argument("--scale", type=int, default=4, help="downscale factor (default 4)")
     p.add_argument("--gain", type=float, default=1.0, help="darken channel planes for visibility")
     p.set_defaults(fn=cmd_render)

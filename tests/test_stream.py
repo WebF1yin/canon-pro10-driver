@@ -94,3 +94,27 @@ def test_long_command_esc_N_raster_block():
     assert j.pages[0].lines["C"][0] == b"\xc0\x03"
     assert j.pages[0].lines["C"][1] == b""
     assert "Q" not in j.pages[0].lines
+
+
+def test_packed_formats():
+    # 3 pixels of 6 levels per byte (ESC (t info 0x24), Canon code: codes < 27
+    # are base-3 digits per pixel; >= 27 provisionally digit + 3
+    f = stream.PixFmt.parse("4/6")
+    assert f.per_byte == 3 and f.max_value == 5
+    assert list(stream.unpack_np(bytes([13, 9, 26]), f)) == [1, 1, 1, 1, 0, 0, 2, 2, 2]
+    assert list(stream.unpack_np(bytes([237]), f)) == [5, 4, 3]  # 237 % 27 = 21 = 210
+    # 5 pixels of 3 levels per byte (info 0x22)
+    f = stream.PixFmt.parse("2/3")
+    assert f.per_byte == 5
+    assert list(stream.unpack_np(bytes([81 * 2 + 27 * 1 + 1]), f)) == [2, 1, 0, 0, 1]
+    # ESC (t slot decoding
+    assert stream.PixFmt.from_slot({"bits": 4, "packed": True, "levels": 6}) == f.__class__(4, 6, 6)
+    assert stream.PixFmt.from_slot({"bits": 2, "packed": False, "levels": 3}).per_byte == 4
+
+
+def test_multiraster_advance_counts_blocks():
+    """With ESC (I 01, ESC (e skips whole blocks (PRO-10 captures, Gutenprint top margin)."""
+    hdr = esc("I", b"\x01") + esc("J", b"\x08") + esc("L", b"K")
+    line = packbits.encode(b"\xff") + b"\x80"
+    j = stream.parse(hdr + esc("e", b"\x00\x03") + esc("F", line * 8) + b"\x0c")
+    assert min(j.pages[0].lines["K"]) == 24
