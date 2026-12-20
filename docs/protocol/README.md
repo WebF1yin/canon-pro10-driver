@@ -97,6 +97,19 @@ raster block, `F` alone = all lines blank). Gutenprint sends `ESC (F` with a
   224/194/166. `bjparse` decodes ≥ 27 provisionally as digit + 3. The real
   table is a Phase 7 item (it must be in the driver), or a gray ramp on plain
   paper will show the order codes appear in.
+- Dot levels actually used (all Pro Platinum captures): level 3 never appears
+  on any channel. Level 2 appears only on k (solid black: about 2/3 of its dots),
+  m, and a handful of M/Y/R dots. Every other channel uses only level 1.
+- Canon's PackBits (322,552 captured lines) decodes like any PackBits, but its
+  choices differ from a plain encoder, so `pro10re.writer` output is 3.4% larger
+  and not byte-identical (it parses back pixel-identical). Observed rules:
+  leading zero bytes become runs (128 max each); in 2-bit lines the first byte
+  after them is always its own 1-byte literal; 2-byte repeats inside a literal
+  stay in the literal, but after a run they become a 2-byte run; the last byte of
+  a line is often split off a preceding literal (rule not found). In the 4-bit
+  lines the leading-zero skip is rounded down to an even byte count and the
+  first literal is not split. The printer only needs valid PackBits, so this
+  only matters for byte-exact comparison with captures.
 
 ### Channels
 
