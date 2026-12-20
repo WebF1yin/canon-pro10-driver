@@ -1,0 +1,334 @@
+"""Tokenizer and decoder for Canon BJ raster ("BJRaster3") print jobs.
+
+Framing, as used by Gutenprint's print-canon.c (verify against PRO-10 captures):
+
+  ESC ( <cmd> <len16 LE> <len bytes>   most commands, including raster data
+  ESC [ <cmd> <len16 LE> <len bytes>   ESC [K = reset / enter control mode
+  ESC @                                 end of job
+  BJLSTART\\n ... BJLEND\\n              plain-text control block (after ESC [K 00 1f)
+  <?xml ...> ... </root>                IVEC XML job control (newer Canon drivers)
+  0x0c                                  form feed: end of page
+  0x0d                                  carriage return after each ESC (A line
+
+Raster data comes in one of two layouts:
+  single-line  ESC (A <channel letter> <PackBits line> then CR; ESC (e <n BE> skips n lines
+  multi-line   ESC (I 01, ESC (J <lines per block>, ESC (L <channel letters>, then
+               ESC (F blocks: one per channel in ESC (L order, each holding
+               <lines per block> PackBits lines, each terminated by 0x80.
+
+Everything here is a hypothesis taken from Gutenprint until a PRO-10 capture
+confirms it; record confirmations in docs/protocol/.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from . import packbits
+
+ESC = 0x1B
+
+# Command names from Gutenprint's print-canon.c comments. "?" = not understood.
+ESC_PAREN_NAMES = {
+    "$": "SetDuplex",
+    "A": "RasterLine",
+    "F": "RasterBlock",
+    "I": "MultiRasterEnable",
+    "J": "MultiRasterLinesPerBlock",
+    "L": "MultiRasterChannelOrder",
+    "M": "ESC(M ?",
+    "P": "ESC(P media/page format?",
+    "S": "ESC(S ?",
+    "T": "SetCartridge",
+    "a": "SetPageMode",
+    "b": "SetDataCompression",
+    "c": "SetColor",
+    "d": "SetResolution",
+    "e": "AdvancePaper",
+    "g": "SetPageMargins",
+    "l": "SetTray",
+    "m": "SetPrintMode",
+    "p": "SetPageMargins2",
+    "q": "SetPageID",
+    "r": "ESC(r X72/direction?",
+    "s": "ESC(s ?",
+    "t": "SetImage (ink format)",
+    "u": "ESC(u duplex long side?",
+    "v": "ESC(v ?",
+    "w": "ESC(w ?",
+}
+
+ESC_BRACKET_NAMES = {"K": "Reset/ControlMode"}
+
+
+@dataclass
+class Token:
+    offset: int
+    kind: str  # "esc(", "esc[", "esc@", "bjl", "xml", "ff", "cr", "bytes", "truncated"
+    cmd: str = ""
+    data: bytes = b""
+    text: str = ""
+
+    @property
+    def name(self) -> str:
+        if self.kind == "esc(":
+            return f"ESC ({self.cmd} " + ESC_PAREN_NAMES.get(self.cmd, "UNKNOWN")
+        if self.kind == "esc[":
+            return f"ESC [{self.cmd} " + ESC_BRACKET_NAMES.get(self.cmd, "UNKNOWN")
+        return {
+            "esc@": "ESC @ EndJob",
+            "bjl": "BJL text",
+            "xml": "XML (IVEC?)",
+            "ff": "FormFeed",
+            "cr": "CR",
+            "bytes": "unframed bytes",
+            "truncated": "TRUNCATED",
+        }.get(self.kind, self.kind)
+
+    @property
+    def is_raster(self) -> bool:
+        return self.kind == "esc(" and self.cmd in ("A", "F")
+
+    def signature(self) -> tuple:
+        """Identity for diffing: raster payloads are reduced to their channel."""
+        if self.cmd == "A" and self.kind == "esc(":
+            return (self.kind, "A", self.data[:1])
+        if self.cmd == "F" and self.kind == "esc(":
+            return (self.kind, "F")
+        return (self.kind, self.cmd, self.data, self.text)
+
+
+_XML_ROOT = re.compile(rb"<\?xml[^>]*\?>\s*<([A-Za-z_][\w:.-]*)")
+
+
+def tokenize(buf: bytes) -> list[Token]:
+    toks: list[Token] = []
+    i, n = 0, len(buf)
+    while i < n:
+        b = buf[i]
+        if b == ESC and i + 1 < n:
+            nb = buf[i + 1]
+            if nb in (0x28, 0x5B):  # "(" or "["
+                if i + 5 > n:
+                    toks.append(Token(i, "truncated", data=buf[i:]))
+                    break
+                cmd = chr(buf[i + 2])
+                ln = buf[i + 3] | (buf[i + 4] << 8)
+                end = i + 5 + ln
+                if end > n:
+                    toks.append(Token(i, "truncated", cmd=cmd, data=buf[i:]))
+                    break
+                kind = "esc(" if nb == 0x28 else "esc["
+                toks.append(Token(i, kind, cmd=cmd, data=buf[i + 5:end]))
+                i = end
+                continue
+            if nb == 0x40:
+                toks.append(Token(i, "esc@"))
+                i += 2
+                continue
+        if buf.startswith(b"BJLSTART", i):
+            end = buf.find(b"BJLEND", i)
+            end = n if end < 0 else end + len(b"BJLEND")
+            if end < n and buf[end] == 0x0A:
+                end += 1
+            toks.append(Token(i, "bjl", text=buf[i:end].decode("latin-1")))
+            i = end
+            continue
+        if buf.startswith(b"<?xml", i):
+            m = _XML_ROOT.match(buf, i)
+            end = -1
+            if m:
+                close = b"</" + m.group(1) + b">"
+                end = buf.find(close, i)
+                if end >= 0:
+                    end += len(close)
+            if end < 0:
+                nxt = buf.find(bytes([ESC]), i)
+                end = n if nxt < 0 else nxt
+            toks.append(Token(i, "xml", text=buf[i:end].decode("utf-8", "replace")))
+            i = end
+            continue
+        if b == 0x0C:
+            toks.append(Token(i, "ff"))
+            i += 1
+            continue
+        if b == 0x0D:
+            toks.append(Token(i, "cr"))
+            i += 1
+            continue
+        # Unframed run up to the next byte we know how to frame.
+        j = i + 1
+        while j < n and buf[j] not in (ESC, 0x0C, 0x0D) and not buf.startswith(b"BJLSTART", j) \
+                and not buf.startswith(b"<?xml", j):
+            j += 1
+        toks.append(Token(i, "bytes", data=buf[i:j]))
+        i = j
+    return toks
+
+
+def decode_args(tok: Token) -> dict:
+    """Decode the arguments of the commands whose layout Gutenprint documents."""
+    d = tok.data
+    if tok.kind == "esc[" and tok.cmd == "K" and len(d) >= 2:
+        return {"mode": {0x0F: "reset", 0x1F: "control-mode"}.get(d[1], f"0x{d[1]:02x}")}
+    if tok.kind != "esc(":
+        return {}
+    c = tok.cmd
+    if c == "d" and len(d) >= 4:
+        return {"ydpi": int.from_bytes(d[0:2], "big"), "xdpi": int.from_bytes(d[2:4], "big")}
+    if c == "e":
+        return {"lines": int.from_bytes(d, "big")}
+    if c == "t" and d:
+        if d[0] == 0x80 and (len(d) - 3) % 3 == 0:
+            inks = []
+            for k in range(3, len(d), 3):
+                info, mid, levels = d[k], d[k + 1], d[k + 2]
+                inks.append({"bits": info & 0x1F, "packed": bool(info & 0x20),
+                             "mid": mid, "levels": levels})
+            return {"extended": True, "hdr": d[1:3].hex(" "), "inks": inks}
+        return {"extended": False}
+    if c == "L":
+        return {"order": d.decode("latin-1")}
+    if c == "J" and d:
+        return {"lines_per_block": d[0]}
+    if c == "I" and d:
+        return {"enable": d[0]}
+    if c == "q" and d:
+        return {"page_id": d[0]}
+    if c == "A" and d:
+        return {"channel": chr(d[0]), "bytes": len(d) - 1}
+    if c == "F":
+        return {"bytes": len(d)}
+    return {}
+
+
+@dataclass
+class Page:
+    index: int
+    # channel letter -> {y: decoded line bytes}
+    lines: dict[str, dict[int, bytes]] = field(default_factory=dict)
+    height: int = 0
+
+    def put(self, ch: str, y: int, line: bytes) -> None:
+        self.lines.setdefault(ch, {})
+        prev = self.lines[ch].get(y)
+        if prev is not None and line:
+            # Same line written twice (e.g. a second pass): OR the dots together.
+            m = max(len(prev), len(line))
+            a, b = prev.ljust(m, b"\0"), line.ljust(m, b"\0")
+            line = bytes(x | z for x, z in zip(a, b))
+        self.lines[ch][y] = line
+        self.height = max(self.height, y + 1)
+
+
+@dataclass
+class Job:
+    tokens: list[Token]
+    pages: list[Page]
+    channel_order: str = ""
+    lines_per_block: int = 0
+    ink_formats: list[dict] = field(default_factory=list)
+    resolution: tuple[int, int] | None = None
+    warnings: list[str] = field(default_factory=list)
+
+    def bits_for(self) -> dict[str, int]:
+        """Best guess at bits per pixel per channel.
+
+        ESC (t has a fixed number of ink slots whose layout varies by printer
+        family. Gutenprint builds the ESC (L channel order from the non-empty
+        slots in slot order, so the k-th non-empty slot is taken to be the k-th
+        channel in ESC (L. Unverified for the PRO-10: override with --bits.
+        """
+        used = [f for f in self.ink_formats if f["bits"]]
+        if self.channel_order and len(used) == len(self.channel_order):
+            return {ch: f["bits"] for ch, f in zip(self.channel_order, used)}
+        return {}
+
+
+def parse(buf: bytes) -> Job:
+    toks = tokenize(buf)
+    job = Job(tokens=toks, pages=[])
+    page = Page(0)
+    y = 0
+    block_index = 0
+    for t in toks:
+        if t.kind == "truncated":
+            job.warnings.append(f"truncated command at offset {t.offset}")
+        if t.kind == "ff":
+            if page.lines:
+                job.pages.append(page)
+            page = Page(len(job.pages))
+            y = 0
+            block_index = 0
+            continue
+        if t.kind != "esc(":
+            continue
+        a = decode_args(t)
+        if t.cmd == "d" and a:
+            job.resolution = (a["xdpi"], a["ydpi"])
+        elif t.cmd == "t" and a.get("extended"):
+            job.ink_formats = a["inks"]
+        elif t.cmd == "L":
+            job.channel_order = a["order"]
+        elif t.cmd == "J":
+            job.lines_per_block = a["lines_per_block"]
+        elif t.cmd == "e":
+            y += a["lines"]
+        elif t.cmd == "A" and t.data:
+            line, _ = packbits.decode(t.data[1:])
+            page.put(chr(t.data[0]), y, line)
+        elif t.cmd == "F":
+            order = job.channel_order
+            if not order:
+                job.warnings.append(f"ESC (F at {t.offset} before ESC (L; channel unknown")
+                order = "?"
+            ch = order[block_index % len(order)]
+            pos, k = 0, 0
+            while pos < len(t.data):
+                line, used = packbits.decode(t.data[pos:], stop_at_0x80=True)
+                page.put(ch, y + k, line)
+                pos += used
+                k += 1
+            block_index += 1
+            if block_index % len(order) == 0:
+                y += job.lines_per_block or k
+    if page.lines:
+        job.pages.append(page)
+    return job
+
+
+def unpack_line(line: bytes, bits: int) -> list[int]:
+    """Unpack MSB-first packed pixel values."""
+    if bits == 8:
+        return list(line)
+    per_byte = 8 // bits
+    mask = (1 << bits) - 1
+    out = []
+    for byte in line:
+        for k in range(per_byte):
+            out.append((byte >> (8 - bits * (k + 1))) & mask)
+    return out
+
+
+def channel_stats(page: Page, bits: dict[str, int]) -> dict[str, dict]:
+    stats = {}
+    for ch, rows in sorted(page.lines.items()):
+        b = bits.get(ch, 1)
+        hist: dict[int, int] = {}
+        width = 0
+        for line in rows.values():
+            vals = unpack_line(line, b)
+            width = max(width, len(vals))
+            for v in vals:
+                if v:
+                    hist[v] = hist.get(v, 0) + 1
+        ys = sorted(rows)
+        stats[ch] = {
+            "bits": b,
+            "lines_with_data": sum(1 for r in rows.values() if any(r)),
+            "y_range": (ys[0], ys[-1]) if ys else None,
+            "max_width_px": width,
+            "inked_pixels_by_level": dict(sorted(hist.items())),
+        }
+    return stats

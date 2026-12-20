@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Third-party source and local builds (Gutenprint has its own repo)
+third_party/
+
+# VM disks, firmware variables, TPM state, network recordings
+vm/state/
+
+# Unfiled captures straight from the sink
+captures/inbox/
+
+# Generated test charts (rebuild with tools/make_testimages.py)
+testimages/out/
+
+# Reverse-engineering workspace: Canon binaries, Ghidra projects, decompiled
+# output. Local only, never pushed (docs/PROVENANCE.md).
+re/

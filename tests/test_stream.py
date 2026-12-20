@@ -1,0 +1,79 @@
+import random
+
+from pro10re import packbits, stream
+
+
+def esc(cmd: str, data: bytes) -> bytes:
+    return b"\x1b(" + cmd.encode() + len(data).to_bytes(2, "little") + data
+
+
+def test_packbits_roundtrip():
+    rng = random.Random(1)
+    for _ in range(200):
+        n = rng.randint(0, 600)
+        data = bytes(rng.choice([0, 0, 0, 0xFF, rng.randint(0, 255)]) for _ in range(n))
+        enc = packbits.encode(data)
+        dec, used = packbits.decode(enc)
+        assert dec == data
+        assert used == len(enc)
+
+
+def test_packbits_line_terminator():
+    line1 = packbits.encode(b"\x12\x34\x34\x34") + b"\x80"
+    line2 = b"\x80"  # empty line
+    buf = line1 + line2
+    a, used = packbits.decode(buf, stop_at_0x80=True)
+    assert a == b"\x12\x34\x34\x34"
+    b, _ = packbits.decode(buf[used:], stop_at_0x80=True)
+    assert b == b""
+
+
+def test_single_line_raster_and_advance():
+    job = (
+        b"\x1b[K\x02\x00\x00\x0f"
+        + esc("d", bytes([2, 0x58, 2, 0x58]))
+        + esc("A", b"K" + packbits.encode(b"\xf0\x00")) + b"\r"
+        + esc("e", b"\x00\x03")
+        + esc("A", b"C" + packbits.encode(b"\x0f")) + b"\r"
+        + b"\x0c\x1b@"
+    )
+    j = stream.parse(job)
+    assert j.resolution == (600, 600)
+    assert len(j.pages) == 1
+    p = j.pages[0]
+    assert p.lines["K"][0] == b"\xf0\x00"
+    assert p.lines["C"][3] == b"\x0f"
+    assert [t.kind for t in j.tokens][-2:] == ["ff", "esc@"]
+
+
+def test_multiraster_blocks():
+    order = "CMk"
+    lines_per_block = 2
+    hdr = esc("I", b"\x01") + esc("J", bytes([lines_per_block])) + esc("L", order.encode())
+    body = b""
+    for blk in range(2):
+        for ci, ch in enumerate(order):
+            data = b""
+            for k in range(lines_per_block):
+                y = blk * lines_per_block + k
+                data += packbits.encode(bytes([ci + 1, y])) + b"\x80"
+            body += esc("F", data)
+    j = stream.parse(hdr + body + b"\x0c")
+    p = j.pages[0]
+    assert j.channel_order == order
+    for ci, ch in enumerate(order):
+        for y in range(4):
+            assert p.lines[ch][y] == bytes([ci + 1, y])
+
+
+def test_bjl_and_xml_blocks():
+    buf = (b"\x1b[K\x02\x00\x00\x1fBJLSTART\nControlMode=Common\nBJLEND\n"
+           b'<?xml version="1.0"?><cmd><x>1</x></cmd>' + b"\x1b@")
+    kinds = [t.kind for t in stream.tokenize(buf)]
+    assert kinds == ["esc[", "bjl", "xml", "esc@"]
+
+
+def test_unpack_bits():
+    assert stream.unpack_line(b"\xb4", 2) == [2, 3, 1, 0]
+    assert stream.unpack_line(b"\xa5", 4) == [0xA, 0x5]
+    assert stream.unpack_line(b"\x80", 1) == [1, 0, 0, 0, 0, 0, 0, 0]

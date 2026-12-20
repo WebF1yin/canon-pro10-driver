@@ -1,0 +1,19 @@
+[project]
+name = "pro10-re"
+version = "0.0.1"
+description = "Research tools for an open-source Canon PIXMA PRO-10 Linux driver"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "pillow",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["tools"]
+testpaths = ["tests"]
