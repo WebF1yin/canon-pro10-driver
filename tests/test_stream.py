@@ -118,3 +118,24 @@ def test_multiraster_advance_counts_blocks():
     line = packbits.encode(b"\xff") + b"\x80"
     j = stream.parse(hdr + esc("e", b"\x00\x03") + esc("F", line * 8) + b"\x0c")
     assert min(j.pages[0].lines["K"]) == 24
+
+
+def test_rewrite_strip_xml_esc_f_and_shift(tmp_path):
+    from pro10re import cli
+
+    def esc_n(payload: bytes) -> bytes:
+        return b"\x1b(N" + len(payload).to_bytes(4, "little") + payload
+
+    line = packbits.encode(b"\xff") + b"\x80"
+    job = (b'<?xml version="1.0"?><cmd><x/></cmd>'
+           + esc("I", b"\x01") + esc("J", b"\x02") + esc("e", b"\x00\x05") + esc("L", b"K")
+           + esc_n(b"F" + line * 2) + esc_n(b"F") + b"\x0c\x1b@")
+    src, dst = tmp_path / "a.prn", tmp_path / "b.prn"
+    src.write_bytes(job)
+    cli.main(["rewrite", str(src), str(dst), "--strip-xml", "--esc-f", "--top-shift", "-3"])
+    out = dst.read_bytes()
+    assert b"<?xml" not in out and b"\x1b(N" not in out
+    j = stream.parse(out)
+    assert [t.cmd for t in j.tokens if t.kind == "esc("][-2:] == ["F", "F"]
+    assert min(j.pages[0].lines["K"]) == 4  # (5 - 3) blocks * 2 lines
+    assert j.pages[0].lines["K"][6] == b""  # filled empty block decodes as blank lines

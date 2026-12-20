@@ -4,6 +4,8 @@
   bjparse stats  JOB [--json]          per-page, per-channel ink statistics
   bjparse diff   JOB_A JOB_B           compare non-raster commands (what a setting changes)
   bjparse render JOB OUTDIR [--scale 4] [--bits K=2,P=4/6,...]
+  bjparse rewrite JOB OUT [--strip-xml] [--esc-f] [--top-shift N]
+                                       edit a job for replay experiments
                                        one coverage PNG per channel per page (ink = dark)
                                        plus an approximate color preview
 """
@@ -181,6 +183,52 @@ def cmd_render(ns) -> int:
     return 0
 
 
+def cmd_rewrite(ns) -> int:
+    """Copy a job, changing only what the flags ask for; every other byte is kept."""
+    buf = Path(ns.job).read_bytes()
+    toks = stream.tokenize(buf)
+    ends = [t.offset for t in toks[1:]] + [len(buf)]
+    out = bytearray()
+    lines_per_block = 0
+    seen_raster = False
+    shifted = False
+    changes = {"xml_dropped": 0, "blocks_converted": 0, "empty_blocks_filled": 0}
+    for t, end in zip(toks, ends):
+        raw = buf[t.offset:end]
+        if t.kind == "esc(" and t.cmd == "J" and t.data:
+            lines_per_block = t.data[0]
+        if ns.strip_xml and t.kind == "xml":
+            changes["xml_dropped"] += 1
+            continue
+        if (ns.top_shift and not seen_raster and not shifted
+                and t.kind == "esc(" and t.cmd == "e" and len(t.data) == 2):
+            n = int.from_bytes(t.data, "big") + ns.top_shift
+            if not 0 <= n <= 0xFFFF:
+                raise SystemExit(f"top shift gives ESC (e {n}: out of range")
+            raw = b"\x1b(e\x02\x00" + n.to_bytes(2, "big")
+            changes["top_e"] = f"{int.from_bytes(t.data, 'big')} -> {n}"
+            shifted = True
+        if t.block_payload is not None:
+            seen_raster = True
+            if ns.esc_f and t.cmd == "N":
+                payload = t.block_payload
+                if not payload:  # Canon: bare 'F' = all lines blank; Gutenprint style: 0x80 per line
+                    if not lines_per_block:
+                        raise SystemExit("empty block before ESC (J")
+                    payload = b"\x80" * lines_per_block
+                    changes["empty_blocks_filled"] += 1
+                if len(payload) > 0xFFFF:
+                    raise SystemExit(f"block at {t.offset} too large for ESC (F")
+                raw = b"\x1b(F" + len(payload).to_bytes(2, "little") + payload
+                changes["blocks_converted"] += 1
+        out += raw
+    if ns.top_shift and not shifted:
+        raise SystemExit("no ESC (e before the raster to shift")
+    Path(ns.out).write_bytes(out)
+    print(f"wrote {ns.out} ({len(out)} bytes): " + ", ".join(f"{k}={v}" for k, v in changes.items()))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="bjparse", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -205,6 +253,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--scale", type=int, default=4, help="downscale factor (default 4)")
     p.add_argument("--gain", type=float, default=1.0, help="darken channel planes for visibility")
     p.set_defaults(fn=cmd_render)
+    p = sub.add_parser("rewrite", help="edit a job for replay experiments")
+    p.add_argument("job")
+    p.add_argument("out")
+    p.add_argument("--strip-xml", action="store_true", help="drop the IVEC XML wrapper")
+    p.add_argument("--esc-f", action="store_true",
+                   help="ESC (N 'F' blocks -> Gutenprint-style 16-bit ESC (F blocks")
+    p.add_argument("--top-shift", type=int, default=0,
+                   help="add N to the ESC (e before the raster (N blocks; moves the image down)")
+    p.set_defaults(fn=cmd_rewrite)
     ns = ap.parse_args(argv)
     return ns.fn(ns)
 

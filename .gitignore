@@ -19,3 +19,4 @@ testimages/out/
 # Reverse-engineering workspace: Canon binaries, Ghidra projects, decompiled
 # output. Local only, never pushed (docs/PROVENANCE.md).
 re/
+replays/*.prn

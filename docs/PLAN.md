@@ -31,8 +31,8 @@ See [PROVENANCE.md](PROVENANCE.md) for how each source may flow into published c
   six media types and no ICC control. That's the quality bar we're beating.
 - Inks: Photo Black, Matte Black, Gray, Cyan, Photo Cyan, Magenta, Photo Magenta,
   Yellow, Red, Chroma Optimizer.
-- **Ink levels today:** Yellow 0 %, Cyan 10 %, Photo Cyan 10 %, Matte Black 10 %.
-  Replace Yellow before the first print milestone (M1).
+- **Ink levels (2026-12-20, after replacing Yellow):** Photo Magenta, Photo Cyan,
+  Cyan and Matte Black 10 % (spares on hand); the rest 70–100 %.
 
 **Gutenprint** (master `723d083`, built locally in `third_party/`):
 
@@ -84,6 +84,8 @@ desk work we do here.
 - [ ] **[you]** Windows 11 ISO (downloading to `~/Downloads`).
 
 ### Phase 1: Capture rig → **M1: replay works**
+
+**Done 2026-12-20.** Driver 1.06 captured, batch 01 filed, M1 printed (`replays/LOG.md`).
 
 1. **[you]** Install Windows in the VM ([vm/README.md](../vm/README.md)).
 2. Install Canon's current PRO-10 Windows driver. Add it on a *Standard TCP/IP*

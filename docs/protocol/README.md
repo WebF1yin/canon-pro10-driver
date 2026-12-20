@@ -145,7 +145,9 @@ The IPP firmware mishandles `requested-attributes=all,media-col-database`: it
 returns only the media database. Ask for `all` on its own.
 
 **Transport [P]:** TCP 80, 515 (LPD) and 631 (IPP) open. Native jobs go over
-IPP as `application/octet-stream` (`tools/send_job.sh`). Not yet tested with a real job.
+IPP as `application/octet-stream` (`tools/send_job.sh`). **M1 (2026-12-20):** an
+unmodified Canon capture sent this way printed correctly. No handshake or status
+exchange is needed. See `replays/LOG.md`.
 
 ## Job structure [G]
 
