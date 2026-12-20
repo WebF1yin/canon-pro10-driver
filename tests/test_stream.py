@@ -139,3 +139,42 @@ def test_rewrite_strip_xml_esc_f_and_shift(tmp_path):
     assert [t.cmd for t in j.tokens if t.kind == "esc("][-2:] == ["F", "F"]
     assert min(j.pages[0].lines["K"]) == 4  # (5 - 3) blocks * 2 lines
     assert j.pages[0].lines["K"][6] == b""  # filled empty block decodes as blank lines
+
+
+def test_writer_build_job_roundtrip():
+    """The writer's raster parses back to the planes it was given, in both framings."""
+    import numpy as np
+    from pro10re import writer
+
+    def esc_n(payload: bytes) -> bytes:
+        return b"\x1b(N" + len(payload).to_bytes(4, "little") + payload
+
+    lpb = 4
+    template = (b'<?xml version="1.0"?><cmd><start/></cmd>'
+                + esc("t", b"\x80\x80\x01" + b"\x02\x00\x04" * 2 + b"\x02\x00\x03")
+                + esc("I", b"\x01") + esc("J", bytes([lpb])) + esc("e", b"\x00\x01")
+                + esc("L", b"CkP") + esc_n(b"F") * 3 + b"\x0c\x1b@"
+                + b'<?xml version="1.0"?><cmd><end/></cmd>')
+    rng = np.random.default_rng(3)
+    planes = {"C": np.zeros((30, 21), np.uint8), "k": np.zeros((30, 17), np.uint8)}
+    planes["C"][9:14] = rng.integers(0, 4, (5, 21))     # starts in block 2: top skip of 2
+    planes["k"][20:27, 3:9] = rng.integers(0, 4, (7, 6))  # blank block 4 in between
+    planes["P"] = np.zeros((30, 5), np.uint8)
+    planes["P"][26, 4] = 2
+    for framing in ("canon", "gutenprint"):
+        out = writer.build_job(template, planes, framing=framing)
+        assert out.startswith(b"<?xml") and out.endswith(b"<end/></cmd>")
+        got = writer.planes_of(stream.parse(out))
+        for ch, a in planes.items():
+            b = got[ch]
+            h, w = max(a.shape[0], b.shape[0]), max(a.shape[1], b.shape[1])
+            assert np.array_equal(np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1]))),
+                                  np.pad(b, ((0, h - b.shape[0]), (0, w - b.shape[1])))), (framing, ch)
+    stripped = writer.build_job(template, planes, strip_xml=True)
+    assert b"<?xml" not in stripped and stripped.endswith(b"\x0c\x1b@")
+    try:
+        writer.build_job(template, {"P": np.full((4, 4), 3, np.uint8)})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("level 3 must be refused for a 3-level channel")
