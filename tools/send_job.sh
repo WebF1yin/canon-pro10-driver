@@ -11,9 +11,12 @@ uri="${PRO10_URI:-ipp://37A942000000.local:631/ipp/printer}"
 
 [[ -f "$job" ]] || { echo "no such file: $job" >&2; exit 1; }
 
-# Refuse anything that does not look like a Canon BJ job (ESC [K or ESC ( at the start).
-head -c 2 "$job" | od -An -tx1 | grep -q -E "1b (5b|28)" || {
-  echo "refusing: $job does not start with a Canon ESC [ / ESC ( command" >&2; exit 1; }
+# Refuse anything that does not look like a Canon BJ job: ESC [ / ESC ( at the start,
+# or the IVEC XML wrapper Canon's own driver puts first.
+if ! head -c 2 "$job" | od -An -tx1 | grep -q -E "1b (5b|28)"; then
+  head -c 512 "$job" | grep -aq '^<?xml.*canon.com/ns/cmd' || {
+    echo "refusing: $job does not start with a Canon ESC [ / ESC ( command or IVEC XML" >&2; exit 1; }
+fi
 
 echo "Printer: $uri"
 echo "Job:     $job ($(stat -c %s "$job") bytes)"
