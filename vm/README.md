@@ -30,8 +30,19 @@ vm/vm.sh run --iso ~/Downloads/Win11_*.iso
   `HKLM\SYSTEM\Setup\LabConfig` with DWORDs `BypassTPMCheck=1` and
   `BypassSecureBootCheck=1`, then go back one step.
 
-After install, boot with just `vm/vm.sh run`. Default: 4 CPUs, 6 GB RAM
-(override with `VM_CPUS`, `VM_RAM`).
+After install, boot with just `vm/vm.sh run`.
+
+**Resources and speed.** Defaults: 12 vCPUs (of the host's 16 threads) and
+8 GB RAM. Override per run, e.g. `VM_CPUS=14 VM_RAM=10240 vm/vm.sh run`. The VM
+also turns on Hyper-V enlightenments (Windows is much faster under KVM with
+them), and the disk lives in a no-copy-on-write folder (btrfs would otherwise
+fragment it).
+
+**Optional, faster disk (virtio).** `vm/state/virtio-win.iso` shows up as a
+second CD drive in Windows. Run `virtio-win-guest-tools.exe` from it, shut
+Windows down, then boot with `VM_DISK_BUS=virtio vm/vm.sh run`. If Windows
+fails to boot (INACCESSIBLE_BOOT_DEVICE), boot once without `VM_DISK_BUS` and
+retry the guest tools install.
 
 ## 3. Install Canon's driver on a capture port (once)
 
