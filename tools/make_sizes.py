@@ -26,6 +26,9 @@ BEGIN, END = "*% --- Page sizes (tools/make_sizes.py) ---", "*% --- End of page 
 # In Canon's menu order. Keywords are Adobe's or CUPS's where one exists, so IPP
 # clients see the standard media (Tabloid = 11 x 17, Postcard = Hagaki, B4/B5 = JIS,
 # 3.5x5 = L); others follow cupstestppd (127x178mm = 2L; variants as <size>.<suffix>).
+# Borderless variants are <size>.Borderless, as CUPS names them in the PPDs it makes
+# for IPP printers. (Programs that list keywords, such as darktable, show these
+# names; the bordered sizes keep the standard names so they aren't listed twice.)
 SIZES = [
     ("Letter", "US Letter", "letter", 5100, 6600, 0x0d, 0x07, (151, 149, 70, 118), (66, 67, 47, 119)),
     ("Legal", "US Legal", "legal", 5100, 8400, 0x0f, 0x07, (151, 149, 70, 118), None),
@@ -84,7 +87,7 @@ def ppd_section(default: str) -> str:
         l, r, t, b = (v * 72 / 600 for v in m)
         entries.append((kw, text, W, H, (l, b, W - r, H - t)))
         if bl:
-            entries.append((kw + ".Fullbleed", text + " (Borderless)", W, H, (0, 0, W, H)))
+            entries.append((kw + ".Borderless", text + " (Borderless)", W, H, (0, 0, W, H)))
     out = [BEGIN]
     for opt, ui in (("PageSize", "Media Size"), ("PageRegion", "Media Size")):
         out += [f"*OpenUI *{opt}/{ui}: PickOne", f"*OrderDependency: 10 AnySetup *{opt}",

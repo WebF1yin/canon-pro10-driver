@@ -583,9 +583,9 @@ static const pro10_size_t *find_size(const cups_page_header2_t *h)
   return best;
 }
 
-/* A borderless page size ("<size>.Fullbleed", Adobe's name, which the PPD
-   uses; CUPS also knows "<size>.Borderless"), or, from a rasterizer that
-   doesn't name sizes, an imaging box that is the whole page. */
+/* A borderless page size ("<size>.Borderless", as the PPD and CUPS name them;
+   "<size>.Fullbleed", Adobe's name, which driver 0.3 used), or, from a
+   rasterizer that doesn't name sizes, an imaging box that is the whole page. */
 static int wants_borderless(const cups_page_header2_t *h)
 {
   const char *dot = strrchr(h->cupsPageSizeName, '.');

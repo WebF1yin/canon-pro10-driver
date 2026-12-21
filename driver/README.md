@@ -72,7 +72,7 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
   | Other Fine Art Paper 1 | `FineArtOther1` | as Museum Etching, from the rear tray, High |
   | Other Fine Art Paper 2 | `FineArtOther2` | as Canvas, from the rear tray, High |
   | Canvas | `Canvas` | 600 dpi, Matte Black, High, Art Paper Margin 30, manual feed slot |
-  | Budget glossy - Hawk's Tune | `HawksTune` | Pro Platinum mode, lighter, less ink |
+  | Hawk's Tune (lighter, less ink) | `HawksTune` | Pro Platinum mode, lighter, less ink |
 
   Hawk's Tune is for budget glossy papers that print dark with Canon's settings:
   about 2/3 stop brighter in the mid-tones (less in the highlights, more in the
@@ -91,7 +91,7 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
 Pick the paper in the print dialog, or set the queue's default once:
 `lpadmin -p PRO-10 -o MediaType=HawksTune`. From the command line:
 `lp -d PRO-10 -o media=4x6 -o MediaType=HawksTune photo.jpg`, or
-`-o PageSize=4x6.Fullbleed` for borderless, `-o print-quality=5` for High,
+`-o PageSize=4x6.Borderless` for borderless, `-o print-quality=5` for High,
 `-o MediaType=Canvas -o PageSize=Letter.Art30` for canvas.
 
 Driver 0.1 had a separate Colour Profile option (`Profile=Canon` or

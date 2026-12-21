@@ -6,8 +6,8 @@ at full quality: all ten inks, Canon media, borderless, up to 13×19″.
 **To print, see [driver/](driver/README.md)**: a CUPS driver (filter + PPD +
 `install.sh`) that prints every paper size Canon's driver offers, borderless
 where Canon allows it, with Canon's ink separation for 13 of Canon's papers
-(photo, matte, fine art, canvas, plain), Standard and High quality, and budget
-glossy, "Hawk's Tune" (lighter, less ink).
+(photo, matte, fine art, canvas, plain), Standard and High quality, and "Hawk's
+Tune" (lighter, less ink).
 
 The rest of this repository is the research behind it: protocol notes, captures
 of Canon's Windows driver, the Python reference pipeline (`tools/pro10re`) and

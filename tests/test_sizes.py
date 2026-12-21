@@ -45,7 +45,7 @@ def filter_setup(filt, kw: str, size, borderless: bool, media: str = "PhotoProPl
     W, H = make_sizes.pt(size[3]), make_sizes.pt(size[4])
     l, r, t, b = (v * 72 / 600 for v in size[7])
     bbox = (0, 0, W, H) if borderless else (l, b, W - r, H - t)
-    name = kw + (".Fullbleed" if borderless else "")
+    name = kw + (".Borderless" if borderless else "")
     white = np.full((8, 8, 3), 255, np.uint8)
     env = {k: v for k, v in os.environ.items() if k != "PPD"}
     p = subprocess.run([str(filt), "1", "u", "t", "1", f"MediaType={media} {options}"], env=env, check=True,
@@ -133,7 +133,7 @@ def run_white(filt, kw: str, media: str):  # noqa: F811
     white = np.full((8, 8, 3), 255, np.uint8)
     env = {k: v for k, v in os.environ.items() if k != "PPD"}
     return subprocess.run([str(filt), "1", "u", "t", "1", f"MediaType={media}"], env=env, capture_output=True,
-                          input=cupsraster.raster([(white, (W, H), (0, 0, W, H), size[0] + ".Fullbleed")]))
+                          input=cupsraster.raster([(white, (W, H), (0, 0, W, H), size[0] + ".Borderless")]))
 
 
 @pytest.mark.parametrize("media", ["Canvas", "FineArtMuseumEtching", "OtherGlossyWide"])
@@ -162,7 +162,8 @@ def test_generated_files_are_current():
     ((612, 792), "", "Letter"),              # by size, never the Art Paper Margin variant
     ((612, 792), "Letter.Art30", "Letter.Art30"),
     ((595, 842), "na_a4_210x297mm", "A4"),   # a name the PPD doesn't have: by size
-    ((842, 1191), "A3.Fullbleed", "A3"),
+    ((842, 1191), "A3.Borderless", "A3"),
+    ((842, 1191), "A3.Fullbleed", "A3"),     # driver 0.3's name
 ])
 def test_size_lookup(filt, page_pt, name, want):  # noqa: F811
     white = np.full((8, 8, 3), 255, np.uint8)

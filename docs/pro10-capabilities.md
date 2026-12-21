@@ -104,7 +104,7 @@ sends for it (ESC (c, (l, (P, (t, the manual feed ESC (r `69`) and Canon's ink
 amounts from its part G colour cube (`data/canon_<paper>_cube9.npz`): Plain, Plus
 Glossy II (Standard and High), Pro Platinum N, Pro Platinum (Standard and High), Pro
 Luster, Plus Semi-gloss, Matte, both Other Glossy, Museum Etching, Other Fine Art 1
-and 2, Canvas; plus "Budget glossy - Hawk's Tune" (Pro Platinum mode, lighter, less
+and 2, Canvas; plus "Hawk's Tune (lighter, less ink)" (Pro Platinum mode, lighter, less
 ink). Papers that share a raster in Canon's driver share a table. **Not yet:** Crystal
 Grade, Premium Matte and both Premium Fine Art (they need Canon's ESC (U block),
 Hagaki, discs, Fast.
