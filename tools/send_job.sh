@@ -25,4 +25,7 @@ if [[ "${2:-}" != "--yes" ]]; then
   [[ "$ans" == [yY] ]] || { echo "cancelled"; exit 1; }
 fi
 
-ipptool -tv -f "$job" -d filetype=application/octet-stream "$uri" print-job.test
+# -T: while the printer is still printing the previous sheet its spool fills
+# (printer-state-reasons spool-area-full-report) and it reads the upload only as
+# fast as it prints, so the reply can take minutes.
+ipptool -T 900 -tv -f "$job" -d filetype=application/octet-stream "$uri" print-job.test

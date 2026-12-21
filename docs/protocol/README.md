@@ -14,7 +14,11 @@ sha256 `effcf810…f5dba3`). All 18 batch jobs decode with zero unframed bytes, 
 the decoded media/quality/borderless settings match the print order exactly.
 
 **Job wrapper:** two IVEC XML documents at the start, one at the end. No
-settings in them; all settings are in the binary commands.
+settings in them; all settings are in the binary commands. **Required** (replays
+R2/R4, 2026-12-20): without it the printer accepts the IPP job, reports it
+completed and prints nothing. The three documents are byte-identical to
+Gutenprint's `prexml_iP2700` / `postxml_iP2700` (print-canon.h), which it sends for
+models with `CANON_CAP_XML`: the PRO-10 entry needs that flag.
 
 ```
 <ivec:operation>StartJob</ivec:operation> jobID=00000001 bidi=0
@@ -124,10 +128,16 @@ raster block, `F` alone = all lines blank). Gutenprint sends `ESC (F` with a
 | R | Red [P] | single_red: R 0.28, M 0.18 |
 | k | **Photo Black** [P] | single_black on Pro Platinum is pure k; also used on Matte Photo Paper (!) |
 | H | Gray [P] | single_gray50 is mostly H; gray ramp midtones |
-| P | Chroma Optimizer, layer 1 [P/?] | glossy media only (Pro Platinum, Glossy II); none on matte or plain |
-| Q | Chroma Optimizer, layer 2 [P/?] | Pro Platinum only |
+| P | Chroma Optimizer, layer 1 [P] | glossy media only (Pro Platinum, Glossy II); none on matte or plain |
+| Q | Chroma Optimizer, layer 2 [P] | Pro Platinum only |
 
 Uppercase = full-strength ink, lowercase = light/photo version, as in Gutenprint.
+
+**Physically confirmed (replay R6 ink map, 2026-12-20):** each channel printed
+alone on glossy 4x6 gave cyan, magenta, yellow, black, lighter cyan, pink,
+red-orange, black, gray, and nothing visible for P and Q (clear ink). So the
+table holds; P/Q are CO, the only clear ink. K (Matte Black) does print on
+glossy media when sent; Canon's driver just never sends it there.
 The black patch on glossy paper uses k alone: no CMY under it.
 
 **P and Q (Chroma Optimizer).** The printer has 10 inks and CO is the only one
@@ -160,7 +170,11 @@ returns only the media database. Ask for `all` on its own.
 **Transport [P]:** TCP 80, 515 (LPD) and 631 (IPP) open. Native jobs go over
 IPP as `application/octet-stream` (`tools/send_job.sh`). **M1 (2026-12-20):** an
 unmodified Canon capture sent this way printed correctly. No handshake or status
-exchange is needed. See `replays/LOG.md`.
+exchange is needed. Replays R3/R5/R6 (2026-12-20): Gutenprint's 16-bit `ESC (F`
+blocks print the same as Canon's `ESC (N … F`, and so does a raster re-encoded by
+`pro10re.writer`. IPP reports a job `completed` once its data is received, while the
+sheet is still printing; a job sent then meets `spool-area-full-report` and a slow
+upload. See `replays/LOG.md`.
 
 ## Job structure [G]
 
@@ -217,14 +231,18 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
 
 ## Open questions
 
-- Does the printer *need* the IVEC XML wrapper? Does it accept Gutenprint's
-  16-bit `ESC (F` instead of `ESC (N … F`? (M1 replay, then edited replays.)
+- Which part of the XML wrapper is needed (StartJob, ModeShift ijmode=1,
+  EndJob)? Only matters if Gutenprint's existing strings ever need changing.
 - **Black on Matte Photo Paper:** Canon's driver sends it in `k` (Photo Black)
   and leaves `K` empty. Either the printer routes `k` to Matte Black when the
   media code is matte, or Canon really uses Photo Black on that paper. A real
   print would settle it (Matte Black looks much deeper on matte paper).
 - The `24 00 06` code table above level 2.
 - What the `04 00 10` levels mean (dot sizes / counts), and why k reaches 8.
+- 2-bit levels 1/2/3: the ink map (R6) shows density rising 1 < 2 < 3, with level 2
+  at 50% coverage close to level 1 solid (suggests drop count, not drop size).
+  Level 3 prints although Canon never sends it. Measure, don't guess, once there
+  is a way to measure.
 - Rule for `ESC (P` media `33` vs `43` on Pro Platinum (4x6 vs Letter): which
   sizes get which.
 - How the CO amount is computed, and what the driver's Chroma Optimizer

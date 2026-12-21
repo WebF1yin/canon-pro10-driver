@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Send several raw Canon jobs to the PRO-10, one at a time: wait for the printer
-# to be reachable, send a job with send_job.sh, wait until the printer reports
-# it finished, then send the next. Stops at the first job that does not
-# complete or when the printer reports an *-error state reason.
+# to be reachable, send a job with send_job.sh, wait until the job is completed
+# and the printer is idle again (sheet out), then send the next. Stops at the
+# first job that does not complete or when the printer reports an *-error
+# state reason.
 # THIS PRINTS: every job uses ink and a sheet of paper.
 #
 # Usage: tools/send_series.sh [--wait-up MINUTES] JOB.prn...
@@ -70,7 +71,10 @@ for job in "$@"; do
     ja="$(job_attrs "$id")"
     js="$(attr job-state <<<"$ja")"; jr="$(attr job-state-reasons <<<"$ja")"
     case "$js" in
-      completed|9) echo "$(ts) job $id completed ($jr)"; break ;;
+      completed|9)
+        # "completed" means all data received; the sheet may still be printing.
+        ps="$(printer_attrs | attr printer-state)"
+        if [[ "$ps" == idle || "$ps" == 3 ]]; then echo "$(ts) job $id completed ($jr), printer idle"; break; fi ;;
       canceled|aborted|7|8) echo "$(ts) job $id $js ($jr), stopping" >&2; exit 6 ;;
     esac
     if (( $(date +%s) >= end )); then echo "$(ts) job $id still '$js' ($jr) after 15 min, stopping" >&2; exit 7; fi

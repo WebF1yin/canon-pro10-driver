@@ -18,7 +18,8 @@ Captures and the rewrite tool are deterministic.
   replays/A_noxml_escF_up2in.prn --strip-xml --esc-f --top-shift -150`
   → 805000 bytes, sha256 `2af642f44408b1ef…`. Raster identical to R1, shifted 150 blocks.
 - Expect: square at 0.50–1.50 in from the leading edge (R1's was 2.50–3.50 in).
-- Result: _pending_
+- Sent 16:10:26 (IPP job 32, `completed` after 11 s, printer straight back to idle).
+- Result: ❌ **no sheet at all.** The printer discards a job without the XML wrapper (see R4).
 
 ## R3 — Test B: XML kept, `ESC (F` blocks only, square moved up 1.5 in
 
@@ -27,7 +28,9 @@ Captures and the rewrite tool are deterministic.
   → 805943 bytes, sha256 `d5c18f939d5b99be…`.
 - Isolates Gutenprint's block framing (`ESC (F` 16-bit length, blank blocks as 0x80 per line).
 - Expect: square 1.00–2.00 in from the leading edge.
-- Result: _pending_
+- Sent 16:09:37 (IPP job 30, completed).
+- Result: ✅ square printed 1.0–2.0 in from the leading edge, deep even black, same as R1
+  (photo `replays/photos/2026-12-20_B.jpg`). **Gutenprint's `ESC (F` framing works on the PRO-10.**
 
 ## R4 — Test C: no XML wrapper only (Canon `ESC (N` blocks), square moved up 1 in
 
@@ -36,7 +39,9 @@ Captures and the rewrite tool are deterministic.
   → 802471 bytes, sha256 `6659a8848c15334b…`.
 - Isolates the IVEC XML StartJob/ModeShift/EndJob wrapper (Gutenprint sends none).
 - Expect: square 1.50–2.50 in from the leading edge.
-- Result: _pending_
+- Sent 16:10:12 (IPP job 31, `completed` after 10 s, printer straight back to idle).
+- Result: ❌ **no sheet at all.** Only the XML wrapper differs from R1, so **the IVEC XML
+  wrapper is required.** It is byte-identical to Gutenprint's `CANON_CAP_XML` strings.
 
 ## R5 — Test D: raster re-encoded by our writer, square moved up 0.5 in
 
@@ -46,7 +51,10 @@ Captures and the rewrite tool are deterministic.
   Canon `ESC (N` framing, XML kept). Parses back pixel-identical; 3% larger than Canon's
   encoding (PackBits run/literal choices differ, see docs/protocol/README.md).
 - Expect: square 2.00–3.00 in from the leading edge.
-- Result: _pending_
+- Sent 2026-12-20 16:05 to ipp://10.0.0.83:631/ipp/printer (by IP: mDNS unreliable on this
+  network). IPP job 28: `completed`, `job-completed-successfully`.
+- Result: ✅ square printed 2.0–3.0 in from the leading edge, centred, deep even black
+  (photo `replays/photos/2026-12-20_D.jpg`). **A raster encoded by our own writer prints.**
 
 ## R6 — Test E: ink map (M3), Pro Platinum mode
 
@@ -60,4 +68,15 @@ Captures and the rewrite tool are deterministic.
 - Row 4 (K, matte black) is pigment that Canon never lays on glossy media: expect it to
   dry slowly and rub off.
 - Expect: each row shows one ink; the columns show what levels 1/2/3 mean (drop size or count).
-- Result: _pending_
+- Sent 16:06, right after job 28 reported `completed` but while that sheet was still printing.
+  The printer's spool filled (`spool-area-full-report`), and ipptool gave up waiting for the
+  Print-Job reply (`RECEIVED: 0 bytes`). The printer still created IPP job 29, which went
+  `processing` then `completed` at 16:08:51. The upload may have been cut short: check the
+  photo for missing bottom rows. Fixed in the tools since: `send_job.sh` passes `-T 900`,
+  and `send_series.sh` waits for printer-state idle before the next job.
+- Result: ✅ complete sheet, all labels down to row 11, so the whole upload arrived
+  (photo `replays/photos/2026-12-20_E.jpg`). Rows 1–9: cyan, magenta, yellow, black,
+  light cyan, pink, red-orange, black, gray. Rows 10–11 (P, Q) invisible: clear CO.
+  Density rises L1 < L2 < L3 in every visible row, so level 3 prints. Row 1 (C)
+  shows horizontal banding in all five patches, and the cyan cartridge reads 10%:
+  low ink or clogged nozzles, check before judging cyan. **Channel table confirmed (M3).**
