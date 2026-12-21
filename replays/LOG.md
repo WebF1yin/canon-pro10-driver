@@ -407,3 +407,4 @@ chosen by eye.
 - `replays/W_colorchecker_colour.prn`, 22880093 bytes, sha256 `1529eb42e568b94a…`.
 - Two ColorCheckers (0.45 in patches) on one portrait sheet, both through the refit
   Hawk's Tune curve. Top: colour correction at half strength; bottom: full.
+- Printed as job 56 (IPP, 2026-12-20).
