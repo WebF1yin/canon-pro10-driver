@@ -17,11 +17,17 @@ its Chroma Optimizer (P, Q) table is not (Letter jobs carry media byte 0x43,
     measured node would make 0..32 interpolate wrongly. Exact black is kept
     separately (key "black") for color.separate to special-case.
 
+Glossy II (rgb_cube9__glossy2, printed on 4x6 at 600 dpi, 4-bit): read in drop
+units (level / 4, see planes_drops) so it compares with Pro Platinum directly; no
+CO refit needed (same paper size), exact black handled as above. P levels above 2
+rest on the provisional decode of packed codes >= 27 (docs/protocol).
+
 Usage:  uv run tools/canon_lut.py [CAPTURE.prn]
 Output: data/canon_proplat_std_cube9.npz (as measured, Letter) and
         data/canon_proplat_std_4x6.npz (derived): levels (9,), channels (str),
         amount (9,9,9,nch) float32; lvl2 share of inked pixels at level >= 2;
-        black (nch,) for exact (0,0,0) in the 4x6 table.
+        black (nch,) for exact (0,0,0) in the 4x6 table;
+        data/canon_glossy2_std_4x6.npz the same for Glossy II.
 """
 
 from __future__ import annotations
@@ -79,25 +85,68 @@ def extract(path: Path):
 COLOUR_INKS = "CMYcmRkH"
 
 
-def measure_4x6(name: str):
+# Canon 4x6 placement: image pixel (x, y) at 300 ppi -> dot (s*x - 40*s, s*y - 35*s),
+# s = dpi / 300 (ESC (p margins 80/70 at 600 dpi): (4x-160, 4y-140) at 1200 dpi.
+def place(box, dpi: int):
+    """Image box (y0, y1, x0, x1) in 300-ppi pixels -> the same box in dots."""
+    s = dpi // 300
+    y0, y1, x0, x1 = box
+    return s * y0 - 35 * s, s * y1 - 35 * s, s * x0 - 40 * s, s * x1 - 40 * s
+
+
+def planes_drops(path: Path):
+    """A capture's planes in drop units: at 1200 dpi the dot level; at 600 dpi
+    the level / 4 (a 600-dpi level counts 1200-dpi drops: Canon's Glossy II
+    chart uses 0.99x the ink of its Pro Platinum chart read this way)."""
+    job = stream.parse(path.read_bytes())
+    P = writer.planes_of(job)
+    W = max(p.shape[1] for p in P.values())
+    k = (job.resolution[0] / 1200) ** 2
+    return job, {c: np.pad(p, ((0, 0), (0, W - p.shape[1]))).astype(np.float32) * k
+                 for c, p in P.items()}
+
+
+def box_mean(P: dict, dpi: int, box) -> dict:
+    y0, y1, x0, x1 = place(box, dpi)
+    my, mx = (y1 - y0) // 5, (x1 - x0) // 5
+    return {ch: float(p[y0 + my:y1 - my, x0 + mx:x1 - mx].mean()) for ch, p in P.items()}
+
+
+def measure_4x6(name: str, media: str = "proplat"):
     """Patches of a 4x6 capture of testimages make_<name>: [(rgb, {ch: amount})]."""
     import make_testimages as mt
     img = np.asarray(getattr(mt, "make_" + name)())
-    job = stream.parse((ROOT / f"captures/2026-12-20/{name}__proplat__std__a.prn").read_bytes())
-    P = writer.planes_of(job)
-    W = max(p.shape[1] for p in P.values())
-    P = {c: np.pad(p, ((0, 0), (0, W - p.shape[1]))).astype(np.float32) for c, p in P.items()}
+    job, P = planes_drops(ROOT / f"captures/2026-12-20/{name}__{media}__std__a.prn")
     nonwhite = (img != 255).any(2)
     out = []
     for a, b in runs(nonwhite.any(1), 5):
         for c, d in runs(nonwhite.any(0), 5):
             rgb = img[(a + b) // 2, (c + d) // 2]
-            # Canon 4x6 placement: image pixel (x, y) at 300 ppi -> dot (4x - 160, 4y - 140)
-            y0, y1, x0, x1 = 4 * a - 140, 4 * b - 140, 4 * c - 160, 4 * d - 160
-            my, mx = (y1 - y0) // 5, (x1 - x0) // 5
-            out.append((tuple(int(v) for v in rgb),
-                        {ch: float(p[y0 + my:y1 - my, x0 + mx:x1 - mx].mean()) for ch, p in P.items()}))
+            out.append((tuple(int(v) for v in rgb), box_mean(P, job.resolution[0], (a, b, c, d))))
     return out
+
+
+def extract_4x6_cube(media: str):
+    """The cube printed on 4x6 (placement known): (chans, amount[9,9,9,nch])."""
+    job, P = planes_drops(ROOT / f"captures/2026-12-20/rgb_cube9__{media}__std__a.prn")
+    chans = [c for c in job.channel_order if c in P]
+    n = len(LEVELS)
+    amount = np.zeros((n, n, n, len(chans)), np.float32)
+    for i in range(n ** 3):
+        y, x = Y0 + (i // COLS) * (SIZE + GAP), X0 + (i % COLS) * (SIZE + GAP)
+        m = box_mean(P, job.resolution[0], (y, y + SIZE, x, x + SIZE))
+        amount[i // (n * n), (i // n) % n, i % n] = [m[c] for c in chans]
+    return "".join(chans), amount
+
+
+def fix_black(chans: str, amount: np.ndarray, media: str):
+    """Exact black kept apart; node (0,0,0) extrapolated from gray 26 -> 13 -> 0."""
+    gray = {p[0][0]: p[1] for p in measure_4x6("gray_ramp", media) if len(set(p[0])) == 1}
+    black = np.array([gray[0].get(c, 0) for c in chans], np.float32)
+    g13, g26 = (np.array([gray[v].get(c, 0) for c in chans]) for v in (13, 26))
+    new = amount.copy()
+    new[0, 0, 0] = np.clip(g13 + (g13 - g26), 0, None)
+    return new, black
 
 
 def _co_features(rgb: np.ndarray, amt: np.ndarray, chans: str) -> np.ndarray:
@@ -123,10 +172,7 @@ def derive_4x6(levels, chans: str, amount: np.ndarray):
     co = np.clip(_co_features(grid, amount, chans) @ coef, 0, None).reshape(n, n, n, 2)
     new[..., chans.index("P")], new[..., chans.index("Q")] = co[..., 0], co[..., 1]
     new[-1, -1, -1] = 0                                   # paper white stays bare
-    gray = {p[0][0]: p[1] for p in pts if len(set(p[0])) == 1}
-    black = np.array([gray[0].get(c, 0) for c in chans], np.float32)
-    g13, g26 = (np.array([gray[v].get(c, 0) for c in chans]) for v in (13, 26))
-    new[0, 0, 0] = np.clip(g13 + (g13 - g26), 0, None)    # extrapolate 26 -> 13 -> 0
+    new, black = fix_black(chans, new, "proplat")
     return new, black, rms
 
 
@@ -148,6 +194,12 @@ def main() -> None:
     np.savez_compressed(out4, levels=np.array(LEVELS), channels=np.array(list(chans)),
                         amount=a4, lvl2=lvl2, black=black)
     print(f"4x6 table -> {out4} (CO fit rms P {rms[0]*100:.1f}%, Q {rms[1]*100:.1f}%)")
+    g_chans, g_amount = extract_4x6_cube("glossy2")
+    g_amount, g_black = fix_black(g_chans, g_amount, "glossy2")
+    outg = ROOT / "data/canon_glossy2_std_4x6.npz"
+    np.savez_compressed(outg, levels=np.array(LEVELS), channels=np.array(list(g_chans)),
+                        amount=g_amount, black=g_black)
+    print(f"Glossy II 4x6 table ({g_chans}, 600 dpi, drop units) -> {outg}")
     L = LEVELS
     def show(name, r, g, b):
         a = amount[L.index(r), L.index(g), L.index(b)]
