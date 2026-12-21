@@ -1,9 +1,8 @@
 # Canon PIXMA PRO-10: open Linux driver
 
 A CUPS driver for the Canon PIXMA PRO-10 photo printer. It sends the printer its
-native job format (the same one Canon's own driver sends), in Canon's
-"Photo Paper Pro Platinum" mode: 1200 dpi, ten inks, Canon's ink separation and
-Chroma Optimizer amounts.
+native job format, the way Canon's own driver sends it for each paper: its
+resolution, ten inks, and Canon's ink and Chroma Optimizer amounts for that paper.
 
 It prints from any Linux program that prints: photo editors, browsers, PDF
 viewers, office programs.
@@ -19,29 +18,29 @@ You need a C compiler and the CUPS headers:
 | Arch, EndeavourOS, Manjaro | `sudo pacman -S --needed base-devel cups` |
 | openSUSE | `sudo zypper install gcc make cups-devel` |
 
-Then, from this folder:
+Then, from this folder, install the driver:
 
 ```sh
 sudo ./install.sh
 ```
 
-Add the printer in your system's printer settings: pick the PRO-10, then the
-driver **"Canon PIXMA PRO-10, open driver"**. Or do both in one step:
+Then add the printer the usual way, in your system's printer settings (or the
+CUPS page, http://localhost:631): add the PRO-10 (on the network or USB), and when
+asked for a driver, choose **"Canon PIXMA PRO-10, open driver"**. Pick the paper and
+quality in any print dialog; the printer's defaults are in its settings there too.
 
-```sh
-sudo ./install.sh --queue PRO-10 --media HawksTune
-```
+To update, get the new version and run `sudo ./install.sh` again. Printers already
+set up with this driver get the new version and keep their settings.
 
-This finds the printer on the network by itself. If it can't, give the address:
-`--uri ipp://PRINTER-IP:631/ipp/printer`. `./install.sh --find` lists the PRO-10
-printers your computer can see. `--media` sets the paper the queue starts on
-(`PhotoProPlat` if left out; the keywords are in the table below); you can change it
-in any print dialog.
-Running the command again updates an existing queue.
+From the command line instead, `install.sh` can add the printer too:
+`sudo ./install.sh --queue PRO-10` finds the printer on the network (or give its
+address, `--uri ipp://PRINTER-IP:631/ipp/printer`; `./install.sh --find` lists the
+PRO-10 printers your computer can see), and `--media HawksTune` sets its default
+paper (`PhotoProPlat` if left out; the keywords are in the table below).
 
-CUPS 2.4 prints `lpadmin: Printer drivers are deprecated and will stop working in a
-future version of CUPS` while adding the queue. Every PPD-based driver gets it; it
-refers to CUPS 3 and doesn't affect printing.
+When `install.sh` adds or updates a printer, CUPS 2.4 prints `lpadmin: Printer
+drivers are deprecated and will stop working in a future version of CUPS`. Every
+PPD-based driver gets it; it refers to CUPS 3 and doesn't affect printing.
 
 To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue too).
 

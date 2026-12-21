@@ -1,9 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Install the open Canon PIXMA PRO-10 driver for CUPS: builds the filter
-# (rastertopro10) and installs it with its PPD. Optionally adds a print queue.
+# (rastertopro10) and installs it with its PPD. Printers already set up with
+# this driver get this version (keeping their settings). Optionally adds a
+# print queue.
 #
-#   sudo ./install.sh                       install the driver only
+#   sudo ./install.sh                       install (or update) the driver; then add
+#                                           the printer in the system's printer settings
 #   sudo ./install.sh --queue PRO-10 [--uri URI] [--media HawksTune]
 #                                           ... and add a queue (URI found if left out);
 #                                           --media: its default paper, a Media Type
@@ -16,7 +19,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 queue= uri= media=PhotoProPlat find=
 
-usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case $1 in
     --queue) queue=${2:?--queue needs a name}; shift 2 ;;
@@ -80,6 +83,20 @@ install -m 0644 "$here/ppd/canon-pro10.ppd" "$ppddir/canon-pro10.ppd"
 echo "Installed $serverbin/filter/rastertopro10"
 echo "Installed $ppddir/canon-pro10.ppd"
 
+# --- printers already set up with this driver --------------------------------
+# Each printer has its own copy of the PPD. Replace it by the driver's model name,
+# so CUPS keeps the printer's defaults (paper, size, quality).
+model=$(lpinfo -m 2>/dev/null | awk '/ Canon PIXMA PRO-10, open driver/ {print $1; exit}')
+for q in $(LC_ALL=C lpstat -v 2>/dev/null | awk '{print $3}' | tr -d ':'); do
+  [ "$q" = "$queue" ] && continue                          # set up below
+  lpoptions -p "$q" 2>/dev/null | grep -q "printer-make-and-model='Canon PIXMA PRO-10, open driver" || continue
+  if [ -n "$model" ]; then
+    lpadmin -p "$q" -m "$model" && echo "Updated printer $q to this version (its settings kept)"
+  else
+    lpadmin -p "$q" -P "$ppddir/canon-pro10.ppd" && echo "Updated printer $q to this version"
+  fi
+done
+
 # --- queue -----------------------------------------------------------------
 if [ -n "$queue" ]; then
   if [ -z "$uri" ]; then
@@ -97,8 +114,8 @@ EOF
 else
   cat <<EOF
 
-Done. To add the printer, choose "Canon PIXMA PRO-10, open driver" in your system's
-printer settings (or the CUPS web page, http://localhost:631), or run:
-  sudo lpadmin -p PRO-10 -E -v ipp://PRINTER-IP:631/ipp/printer -P $ppddir/canon-pro10.ppd
+Done. To add the printer: open your system's printer settings (or the CUPS page,
+http://localhost:631), add the PRO-10, and choose the driver
+"Canon PIXMA PRO-10, open driver".
 EOF
 fi
