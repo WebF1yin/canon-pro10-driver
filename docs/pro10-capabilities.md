@@ -18,6 +18,11 @@ firmware 1.110) is quoted as **IPP**.
 - A custom size set to a full 13 in wide gives a print error. 12.95 in is the maximum
   (Red River).
 - IPP advertises `custom_min_89x127mm` and `custom_max_355x676mm`, both trays combined.
+- **14x17 from the rear tray:** Canon's spec lists 14x17 for the manual feed slot only,
+  and gives the rear tray a 329 mm maximum width. But Canon's driver 1.06 sends 14x17
+  with the same paper-source code as every rear-tray size and doesn't ask to switch
+  (batch 02 part A), and 14x17 has been fed from the rear tray in practice. The Linux
+  driver does what Canon's driver does.
 
 **Driver now:** 4x6, 4x6 borderless, Letter, all from the rear tray. **Needs:** every other
 size, the manual feed slot, custom sizes, discs. All of it is in capture batch 02.
@@ -42,7 +47,9 @@ Letter up), not Canon's.
 ## Borderless
 
 - **Sizes:** 4x6, 5x7, 8x10, 10x12, Letter, A4, A3, A3+, 14x17 (Canon spec). IPP also
-  allows L. **Not:** Legal, 11x17, A5, B5, B4.
+  allows L. Canon's driver 1.06 offers exactly these borderless, plus 2L and Hagaki
+  (its *Printer Paper Size* list with Borderless on). **Not:** Legal, 11x17, A5, B5,
+  B4, Hagaki 2, the Art Paper Margin sizes.
 - **Media:** Pro Platinum, Plus Glossy II, Pro Luster, Plus Semi-gloss, Matte Photo
   Paper. Not plain paper, art paper or discs.
 - Canon enlarges the image to cover the strip past the edges (*Amount of Extension*
