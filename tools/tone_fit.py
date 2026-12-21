@@ -10,15 +10,15 @@ lift the input v needs so the print matches the card:
      L* 30 photos lose shadow detail to flare, so the slope is taken as 1 there).
   2. For each patch, needed nominal L* = sent L* + (card L* - printed L*) / slope;
      needed lift = log2(Y(needed) / Y(v)) stops.
-  3. Fit lift(L) = a * (100 - max(L, L_FLOOR)) over all estimates, weighting
+  3. Fit lift(L) = a*d - b*d^2, d = 100 - max(L, L_FLOOR), over all estimates, weighting
      patches by how close they already were (a near miss constrains best).
      The card's white (paper-limited) and black (camera fit off at black) are
      left out.
 
 The lift is in stops as a function of the input's lightness: zero at white,
-growing linearly into the shadows, held constant below L_FLOOR (no data).
+growing into the shadows (bending over when b > 0), held constant below L_FLOOR (no data).
 
-Usage: uv run tools/tone_fit.py   -> prints the estimates and the fitted a
+Usage: uv run tools/tone_fit.py   -> prints the estimates and the fitted a, b
 """
 
 from __future__ import annotations
@@ -43,10 +43,22 @@ def _exp(ev):
     return lambda v: color.exposure(np.array([v], float), ev)[0]
 
 
+def _lift(a):
+    return lambda v: color.lift(np.array([v], float), a)[0]
+
+
+A_PRINTED = 0.0160  # the a that T2 and V were printed with
+
+
 # What each photographed test sent for an input gray v: {photo: {chart: [fn per column]}}
 SENT = {
     "2026-12-20_U": {"ladder": [_exp(0), _exp(0.5), _exp(0.75), _exp(1.0)]},
     "2026-12-20_T": {"P": [_exp(0.75)]},
+    # T2 and V photographed together; their single-sheet photos are unusable
+    # (camera fit misses the card's own black by 23-25 dE00: phone tone mapping)
+    "2026-12-20_V-T2": {"ladder": [_exp(0.75), _lift(0.8 * A_PRINTED), _lift(A_PRINTED),
+                                   _lift(1.2 * A_PRINTED)],
+                        "P": [_lift(A_PRINTED)]},
 }
 
 
@@ -99,23 +111,37 @@ def fit(pts, verbose=True):
         w = 1 / (1 + ((lc - lp) / 3) ** 2)
         est.append((photo, v, vp, lp - lc, float(lift), w))
     Lin = np.array([nominal_L(e[1]) for e in est])
-    x = 100 - np.maximum(Lin, L_FLOOR)
+    d = 100 - np.maximum(Lin, L_FLOOR)
     y, w = np.array([e[4] for e in est]), np.array([e[5] for e in est])
-    a = float((w * x * y).sum() / (w * x * x).sum())
+    a_lin = float((w * d * y).sum() / (w * d * d).sum())
+    X = np.c_[d, -d * d] * np.sqrt(w)[:, None]
+    (a, b), *_ = np.linalg.lstsq(X, y * np.sqrt(w), rcond=None)
+    a, b = float(a), float(b)
+    def rms(pred):
+        return float(np.sqrt((w * (y - pred) ** 2).sum() / w.sum()))
     if verbose:
         print("printer response (printed L* vs nominal L* sent), cubic over printed L* >= 30:")
         print("  " + "  ".join(f"{s:.0f}->{F(s):.1f}" for s in (50, 60, 70, 80, 90, 95, 99)))
-        print(f"\n{'photo':14} {'gray':>4} {'sent':>6} {'miss L*':>8} {'needs':>7} {'weight':>6}")
+        print(f"\n{'photo':16} {'gray':>4} {'sent':>6} {'miss L*':>8} {'needs':>7} {'weight':>6}")
         for photo, v, vp, miss, lift, wt in est:
-            print(f"{photo:14} {v:4d} {vp:6.1f} {miss:+8.1f} {lift:+6.2f}st {wt:6.2f}")
-        print("\nweighted mean need per gray:")
-        for v in sorted({e[1] for e in est}, reverse=True):
-            sel = [e for e in est if e[1] == v]
-            m = sum(e[4] * e[5] for e in sel) / sum(e[5] for e in sel)
-            print(f"  {v:4d} (L* {nominal_L(v):4.1f}): {m:+.2f} stop; fit {a * (100 - max(nominal_L(v), L_FLOOR)):+.2f}")
-        print(f"\nfit: lift = {a:.5f} * (100 - max(L*, {L_FLOOR:g})) stops"
-              f"  (shadows {a * (100 - L_FLOOR):.2f}, mid gray {a * (100 - 50):.2f})")
-    return a
+            print(f"{photo:16} {v:4d} {vp:6.1f} {miss:+8.1f} {lift:+6.2f}st {wt:6.2f}")
+        print("\nweighted mean need per gray, per photo and pooled; then the two fits:")
+        grays = sorted({e[1] for e in est}, reverse=True)
+        print(f"  {'':16}" + "".join(f"{f'{v} (L*{nominal_L(v):.0f})':>13}" for v in grays))
+        def mean(sel):
+            return sum(e[4] * e[5] for e in sel) / sum(e[5] for e in sel) if sel else float("nan")
+        for ph in list(SENT) + [None]:
+            row = [mean([e for e in est if e[1] == v and ph in (None, e[0])]) for v in grays]
+            print(f"  {ph or 'pooled':16}" + "".join(f"{m:+12.2f} " for m in row))
+        dd = np.array([100 - max(nominal_L(v), L_FLOOR) for v in grays])
+        print(f"  {'linear fit':16}" + "".join(f"{m:+12.2f} " for m in a_lin * dd))
+        print(f"  {'curved fit':16}" + "".join(f"{m:+12.2f} " for m in a * dd - b * dd * dd))
+        print(f"\nlinear: lift = {a_lin:.5f}*d  (weighted rms {rms(a_lin * d):.3f} stop)")
+        print(f"curved: lift = {a:.5f}*d - {b:.7f}*d^2, d = 100 - max(L*, {L_FLOOR:g})"
+              f"  (weighted rms {rms(a * d - b * d * d):.3f} stop)")
+        print(f"        shadows {a * 64 - b * 64 * 64:.2f} stop, mid gray {a * 50 - b * 2500:.2f};"
+              f" tone slope at white {1 - np.log(2) * a * 116 / 3:.2f}")
+    return a, b
 
 
 def main() -> int:

@@ -316,6 +316,19 @@ separation (243 -> 248 instead of 251).
 
 - `replays/T2_colorchecker_hawks_tune.prn`, 24049216 bytes, sha256 `88713d62f87b3c1c…`.
 - P's chart with the fitted curve. Compare with T and the card.
+- Printed as job 54 (IPP, 2026-12-20), with V. Photos: `photos/2026-12-20_T2.jpg` (T2 + card),
+  `photos/2026-12-20_V.jpg` (V + card), `photos/2026-12-20_V-T2.jpg` (both sheets + card,
+  portrait). Points in `photos/points/`.
+- The two single-sheet photos cannot be measured: the camera fit misses the card's own
+  black by 23-25 dE00 (mean 6.4-6.7; 3.6 in the combined photo). The phone's tone mapping
+  was not uniform across those frames. Numbers below are from `2026-12-20_V-T2.jpg`.
+- T2 against the card: mean dE00 5.4 (T: 5.9), mean dL* -0.2 (T: -3.0). Grays n8 / n6.5 /
+  n5 / n3.5 / black dL* -1.8 / -2.2 / +2.4 / +3.3 / +3.9: still a little dark in the light
+  grays and light in the shadows. Grays read a* +2 to +4 (slightly pink). What is left
+  is chroma: yellow green -32, orange yellow -18, purplish blue -17, moderate red -16,
+  bluish green -15, green -13, red -12, cyan -10. The lift accounts for only a little
+  of that: per channel it lowers the input's chroma by 1.3 on average, and +3/4 exposure
+  raises it by 5. Orange: L* 60.9 vs 62.6, dC -8.2, hue 2 degrees redder (61 vs 63).
 
 ## R29 — V: tone ladder around the fit
 
@@ -323,3 +336,48 @@ separation (243 -> 248 instead of 251).
 - The ladder's 13 patches in four columns: T's +3/4 exposure, then the fitted curve at
   80%, 100% and 120% strength. Shows by eye which strength matches the card; its photo
   adds near-target points to `tone_fit.py`.
+- Printed as job 55, with T2; measured from `photos/2026-12-20_V-T2.jpg` (see R28).
+- dL* against the card, per column (+3/4, fit -20%, fit, fit +20%):
+
+  | patch | +3/4 | fit -20% | fit | fit +20% |
+  |---|---|---|---|---|
+  | neutral 8 | +1.7 | -3.8 | -1.5 | +0.2 |
+  | neutral 6.5 | +3.2 | -5.2 | -1.4 | +1.6 |
+  | neutral 5 | +0.6 | -1.9 | +1.3 | +5.2 |
+  | neutral 3.5 | -2.5 | -1.9 | +1.0 | +5.1 |
+  | dark skin | -5.5 | -5.8 | -2.5 | +1.8 |
+  | light skin | -1.4 | -7.5 | -4.7 | -1.7 |
+  | blue sky | -3.9 | -7.0 | -3.3 | +0.3 |
+  | foliage | -4.9 | -6.0 | -2.2 | +2.2 |
+  | orange | -3.3 | -5.5 | -4.4 | -1.5 |
+  | moderate red | -2.2 | -5.8 | -3.4 | -0.8 |
+  | grays mean abs dL* | 1.6 | 2.7 | **1.4** | 2.6 |
+  | all mean dE00 | 4.4 | 6.1 | 4.8 | 4.5 |
+
+- The fit column is the best on the grays. Both charts in the photo agree on the
+  pattern: the light grays need a little more lift and the deep shadows a little less.
+  The colour patches print 2-5 L* darker than the grays at the same lift.
+
+## Hawk's Tune refit (T, U, V-T2)
+
+`tone_fit.py` with V-T2 added (its four ladder columns and T2's chart). Mean needs, in
+stops at n8 / n6.5 / n5 / n3.5:
+
+| photo | n8 | n6.5 | n5 | n3.5 |
+|---|---|---|---|---|
+| U | 0.25 | 0.54 | 0.74 | 1.00 |
+| T | 0.40 | 0.65 | 0.83 | 1.21 |
+| V-T2 | 0.38 | 0.61 | 0.71 | 0.91 |
+| pooled | 0.36 | 0.60 | 0.73 | 0.95 |
+| line, a = 0.01548 | 0.30 | 0.53 | 0.76 | 0.99 |
+| curve a d - b d^2 | 0.35 | 0.58 | 0.77 | 0.93 |
+
+The straight line refits to a = 0.0155 (printed: 0.0160), well inside V's +-20%.
+Its shape is a little straight: weighted rms 0.092 stop, against 0.081 for
+a d - b d^2 (d = 100 - max(L*, 36)), a = 0.01945, b = 0.0000756. That curve is now
+Hawk's Tune (`color.HAWKS_TUNE`). It is monotone, with slope 0.48 at white and 1.91
+at most. It differs from the printed line by at most 3 levels: 52 -> 72.5 (74.7),
+85 -> 115 (118), 160 -> 191.5 (189.7), 200 -> 222.7 (220.1). That is about +1 L* in
+the light grays and -0.5 L* in the deep shadows, smaller than the photo-to-photo spread
+(+-0.1 stop, about 2 L*). `make_replays.py` pins T2 and V at the printed a = 0.0160;
+both regenerate byte-identical.

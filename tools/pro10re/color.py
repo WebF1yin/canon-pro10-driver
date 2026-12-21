@@ -30,11 +30,14 @@ NOISE = ROOT / "data/bluenoise128.npy"
 # printing, with any driver, and photos next to the card agree (R24, S). Tests T and
 # U lifted 3/4 stop with exposure(); tools/tone_fit.py then fitted lift(), which
 # lifts the shadows more and the light grays less: the "Hawk's Tune" profile.
+# First fit (T + U) a straight line, a = 0.0160 (printed as T2, V); with the V-T2
+# photo added the needs bend: 0.36/0.60/0.73/0.95 stop at n8..n3.5, fitted by
+# a*d - b*d^2 to 0.35/0.58/0.77/0.93 (weighted rms 0.081 stop, line 0.092).
 LIFT_L_FLOOR = 36.0   # ColorChecker neutral 3.5: the darkest gray the photos measure
-HAWKS_TUNE_LIFT_A = 0.0160  # tone_fit on photos T + U: needs 0.32/0.58/0.78/1.00 stop at n8..n3.5
+HAWKS_TUNE = {"lift_a": 0.01945, "lift_b": 0.0000756}   # tone_fit on photos T, U, V-T2
 # Profiles: keyword args for render(). Shipped names (user's choice, 2026-12-20):
 # "Hawk's Tune" for the lifted profile, for papers that print Canon's recipe dark.
-PROFILES = {"canon": {}, "hawks_tune": {"lift_a": HAWKS_TUNE_LIFT_A}}
+PROFILES = {"canon": {}, "hawks_tune": HAWKS_TUNE}
 PROFILE_NAMES = {"canon": "Canon", "hawks_tune": "Hawk's Tune"}
 
 
@@ -67,18 +70,21 @@ def exposure(rgb: np.ndarray, ev: float, knee: float = 0.5) -> np.ndarray:
     return linear_to_srgb(y).astype(np.float32)
 
 
-def lift(rgb: np.ndarray, a: float, floor: float = LIFT_L_FLOOR) -> np.ndarray:
-    """sRGB 0-255 -> sRGB float: each channel x -> x * 2**(a * (100 - L)) in linear
-    light, L the channel's own lightness (L*), held at `floor` below it (smoothly).
+def lift(rgb: np.ndarray, a: float, b: float = 0.0, floor: float = LIFT_L_FLOOR) -> np.ndarray:
+    """sRGB 0-255 -> sRGB float: each channel x -> x * 2**(a*d - b*d**2) in linear
+    light, d = 100 - L, L the channel's own lightness (L*) held at `floor` below
+    it (smoothly).
 
-    So the lift is 0 at white, grows linearly with darkness, and is a constant
-    gain in the deep shadows; black stays black. Hawk's Tune's `a` comes
-    from tools/tone_fit.py.
+    So the lift is 0 at white, grows with darkness (bending over when b > 0), and
+    is a constant gain in the deep shadows; black stays black. Monotone while
+    a > 2*b*(100 - floor) and a < 3/(116 ln 2) (the slope at white stays
+    positive). Hawk's Tune's a, b come from tools/tone_fit.py.
     """
     x = srgb_to_linear(rgb)
     L = 116 * np.cbrt(x) - 16
     Lm = 2.0 * np.logaddexp(L / 2.0, floor / 2.0)     # smooth max(L, floor)
-    return linear_to_srgb(x * 2.0 ** (a * np.clip(100 - Lm, 0, None))).astype(np.float32)
+    d = np.clip(100 - Lm, 0, None)
+    return linear_to_srgb(x * 2.0 ** (a * d - b * d * d)).astype(np.float32)
 
 
 def load_lut(path: Path = LUT):
@@ -166,15 +172,15 @@ def dither(amount: np.ndarray, ch: str, max_level: int = 2) -> np.ndarray:
 
 
 def separate(img: np.ndarray, lut=None, ev: float = 0.0,
-             lift_a: float = 0.0) -> dict[str, np.ndarray]:
+             lift_a: float = 0.0, lift_b: float = 0.0) -> dict[str, np.ndarray]:
     """RGB image (H, W, 3) 0-255 -> {channel: amount (H, W) float32}.
-    ev: exposure() lift (tests T, U); lift_a: lift() curve (Hawk's Tune)."""
+    ev: exposure() lift (tests T, U); lift_a, lift_b: lift() curve (Hawk's Tune)."""
     levels, chans, table, black = lut or load_lut()
     flat = img.reshape(-1, 3)
     uniq, inv = np.unique(flat, axis=0, return_inverse=True)
     rgb = exposure(uniq, ev)
     if lift_a:
-        rgb = lift(rgb, lift_a)
+        rgb = lift(rgb, lift_a, lift_b)
     u = tetra(rgb, levels, table)
     if black is not None:                  # Canon prints exact black as k only
         u[(uniq == 0).all(1)] = black
@@ -184,13 +190,13 @@ def separate(img: np.ndarray, lut=None, ev: float = 0.0,
 
 def render(img: np.ndarray, scale: int, offset: tuple[int, int], shape: tuple[int, int],
            max_levels: dict[str, int] | None = None, ev: float = 0.0,
-           lift_a: float = 0.0) -> dict[str, np.ndarray]:
+           lift_a: float = 0.0, lift_b: float = 0.0) -> dict[str, np.ndarray]:
     """Separate an image, place it on the device grid and dither it.
 
     scale: device dots per image pixel; offset: (y, x) dots cut from the top-left
     (the printer's margins); shape: (height, width) of the planes.
     """
-    amounts = separate(img, ev=ev, lift_a=lift_a)
+    amounts = separate(img, ev=ev, lift_a=lift_a, lift_b=lift_b)
     planes = {}
     for ch, a in amounts.items():
         if not a.any():

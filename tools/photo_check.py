@@ -123,7 +123,7 @@ def measure(photo: Path, corners: dict) -> tuple[dict, np.ndarray]:
     (their uncorrected values under "<chart> raw"). Also returns the card fit dE00."""
     img = np.asarray(Image.open(photo).convert("RGB"))
     target_xyz = srgb_to_lin(COLORCHECKER) @ M_SRGB.T
-    charts = {k: v for k, v in corners.items() if not k.endswith("_paper")}
+    charts = {k: v for k, v in corners.items() if not k.endswith("_paper") and k != "heads"}
     at = {k: chart_centres(k, v) for k, v in charts.items()}
     lin = {k: srgb_to_lin(sample(img, at[k])) for k in charts}
     for k in list(charts):
@@ -146,9 +146,8 @@ def measure(photo: Path, corners: dict) -> tuple[dict, np.ndarray]:
     return lab, de2000(lab["card"], xyz_to_lab(target_xyz))
 
 
-def report_ladder(k: str, lab: np.ndarray, card: np.ndarray) -> None:
+def report_ladder(k: str, lab: np.ndarray, card: np.ndarray, heads: list[str]) -> None:
     from make_testimages import LADDER
-    heads = ["Canon", "+1/2", "+3/4", "+1"]
     lab = lab.reshape(4, 13, 3)
     print(f"\n{k}: dL* (dE00) against the card's same patch, per column")
     print(f"  {'patch':14}" + "".join(f"{h:>12}" for h in heads))
@@ -160,6 +159,13 @@ def report_ladder(k: str, lab: np.ndarray, card: np.ndarray) -> None:
             continue
         dE = de2000(lab[:, i], np.repeat(card[j:j + 1], 4, 0))
         print(f"  {NAMES[j]:14}" + "".join(f"{lab[r, i, 0] - card[j, 0]:+7.1f} ({dE[r]:4.1f})" for r in range(4)))
+    js = [idx.get(tuple(rgb)) for rgb in LADDER]
+    on = [i for i, j in enumerate(js) if j is not None]
+    gray = [i for i in on if js[i] >= 18]
+    dL = np.abs(lab[:, gray, 0] - card[[js[i] for i in gray], 0])
+    dE = np.array([de2000(lab[r, on], card[[js[i] for i in on]]) for r in range(4)])
+    print(f"  {'grays mean|dL|':14}" + "".join(f"{v:12.1f}" for v in dL.mean(1)))
+    print(f"  {'all mean dE00':14}" + "".join(f"{v:12.1f}" for v in dE.mean(1)))
 
 
 def main() -> int:
@@ -171,7 +177,7 @@ def main() -> int:
         if k == "card" or k.endswith(" raw") and k.startswith("ladder"):
             continue
         if k.startswith("ladder"):
-            report_ladder(k, lab[k], lab["card"])
+            report_ladder(k, lab[k], lab["card"], corners.get("heads", ["Canon", "+1/2", "+3/4", "+1"]))
             continue
         d_card, d_tgt = de2000(lab[k], lab["card"]), de2000(lab[k], target_lab)
         dL = (lab[k] - lab["card"])[:, 0]

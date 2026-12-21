@@ -218,9 +218,9 @@ def seam_planes(name: str, label: str) -> tuple[bytes, dict[str, np.ndarray]]:
 
 
 def colour_planes(img: np.ndarray, label: str, label_y: float = 5.35,
-                  ev: float = 0.0, lift_a: float = 0.0) -> dict[str, np.ndarray]:
+                  ev: float = 0.0, lift_a: float = 0.0, lift_b: float = 0.0) -> dict[str, np.ndarray]:
     shape = (dev(0, 5.6)[1], WIDTH_PX)
-    planes = color.render(img, SCALE, OFFSET, shape, ev=ev, lift_a=lift_a)
+    planes = color.render(img, SCALE, OFFSET, shape, ev=ev, lift_a=lift_a, lift_b=lift_b)
     _label(planes, shape, label, label_y)
     return planes
 
@@ -248,11 +248,15 @@ def ladder_planes(columns=None, title: str = "U  exposure ladder: Canon table, l
     return planes
 
 
+# T2 and V (R28, R29) were printed with the first, straight-line Hawk's Tune: a = 0.0160
+# (color.HAWKS_TUNE has the refit curve). Pinned so both regenerate as printed.
+T2V_LIFT_A = 0.0160
+
 # V: Hawk's Tune's fitted curve and neighbours 20% weaker/stronger, beside T's +3/4.
 V_COLUMNS = [("+3/4", lambda v: color.exposure(v, 0.75)),
-             ("fit -20%", lambda v: color.lift(v, 0.8 * color.HAWKS_TUNE_LIFT_A)),
-             ("fit", lambda v: color.lift(v, color.HAWKS_TUNE_LIFT_A)),
-             ("fit +20%", lambda v: color.lift(v, 1.2 * color.HAWKS_TUNE_LIFT_A))]
+             ("fit -20%", lambda v: color.lift(v, 0.8 * T2V_LIFT_A)),
+             ("fit", lambda v: color.lift(v, T2V_LIFT_A)),
+             ("fit +20%", lambda v: color.lift(v, 1.2 * T2V_LIFT_A))]
 
 
 def main(argv: list[str]) -> int:
@@ -305,8 +309,8 @@ def main(argv: list[str]) -> int:
             check("T", data, planes)
         elif t == "T2":
             planes = colour_planes(np.asarray(make_testimages.make_colorchecker()),
-                                   f"T2  ColorChecker, Hawk's Tune: fitted curve a={color.HAWKS_TUNE_LIFT_A}",
-                                   **color.PROFILES["hawks_tune"])
+                                   f"T2  ColorChecker, Hawk's Tune: fitted curve a={T2V_LIFT_A}",
+                                   lift_a=T2V_LIFT_A)
             path, data = OUT / "T2_colorchecker_hawks_tune.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
             check("T2", data, planes)
         elif t == "V":
