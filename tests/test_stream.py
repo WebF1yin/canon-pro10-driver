@@ -1,6 +1,9 @@
 import random
 
-from pro10re import packbits, stream
+import numpy as np
+import pytest
+
+from pro10re import packbits, stream, writer
 
 
 def esc(cmd: str, data: bytes) -> bytes:
@@ -97,12 +100,24 @@ def test_long_command_esc_N_raster_block():
 
 
 def test_packed_formats():
-    # 3 pixels of 6 levels per byte (ESC (t info 0x24), Canon code: codes < 27
-    # are base-3 digits per pixel; >= 27 provisionally digit + 3
+    # 3 pixels of 6 levels per byte (ESC (t info 0x24), Canon code: bits 0-4 are
+    # base-3 digits per pixel, bits 7/6/5 add 3 to pixels 0/1/2
     f = stream.PixFmt.parse("4/6")
     assert f.per_byte == 3 and f.max_value == 5
     assert list(stream.unpack_np(bytes([13, 9, 26]), f)) == [1, 1, 1, 1, 0, 0, 2, 2, 2]
-    assert list(stream.unpack_np(bytes([237]), f)) == [5, 4, 3]  # 237 % 27 = 21 = 210
+    # Canon's ramps step through these groups in order (every arrangement of each)
+    groups = {(2, 2, 3): [56, 84, 136], (2, 3, 3): [114, 166, 194], (3, 3, 3): [224],
+              (3, 3, 4): [225, 227, 233], (3, 4, 4): [228, 234, 236], (4, 4, 4): [237]}
+    for levels, codes in groups.items():
+        for c in codes:
+            px = list(stream.unpack_np(bytes([c]), f))
+            assert sorted(px) == list(levels)
+            assert writer.pack_row(np.array(px), f) == bytes([c])
+    every = np.array([[a, b, c] for a in range(6) for b in range(6) for c in range(6)]).ravel()
+    packed = writer.pack_row(every, f)
+    assert len(set(packed)) == 216 and list(stream.unpack_np(packed, f)) == list(every)
+    with pytest.raises(ValueError):
+        stream.unpack_np(bytes([27]), f)
     # 5 pixels of 3 levels per byte (info 0x22)
     f = stream.PixFmt.parse("2/3")
     assert f.per_byte == 5

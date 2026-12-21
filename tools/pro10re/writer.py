@@ -23,11 +23,16 @@ from . import packbits, stream
 
 
 def pack_row(row: np.ndarray, fmt: stream.PixFmt) -> bytes:
-    """Pack one row of dot levels MSB-first (unpacked formats only)."""
-    if fmt.base:
-        raise NotImplementedError(f"packed format {fmt} not supported by the writer")
+    """Pack one row of dot levels: MSB-first, or Canon's 3-pixel code for 6 levels."""
     if int(row.max(initial=0)) > fmt.max_value:
         raise ValueError(f"level {int(row.max())} above max {fmt.max_value} for format {fmt}")
+    if fmt.base == 6:
+        r = np.concatenate([row.astype(np.uint8), np.zeros((-len(row)) % 3, np.uint8)]).reshape(-1, 3)
+        d, f = r % 3, (r >= 3).astype(np.uint8)
+        code = (f[:, 0] << 7) | (f[:, 1] << 6) | (f[:, 2] << 5) | (9 * d[:, 0] + 3 * d[:, 1] + d[:, 2])
+        return code.astype(np.uint8).tobytes()
+    if fmt.base:
+        raise NotImplementedError(f"packed format {fmt} not supported by the writer")
     per = fmt.per_byte
     pad = (-len(row)) % per
     r = np.concatenate([row.astype(np.uint8), np.zeros(pad, np.uint8)]).reshape(-1, per)

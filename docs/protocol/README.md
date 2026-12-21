@@ -46,17 +46,28 @@ A blank page (job #1) has the full header and no raster commands at all.
 
 | Media | `(c` | `(l` | `(P` media | dpi | lines/block | `ESC (t` slots | `ESC (L` |
 |---|---|---|---|---|---|---|---|
-| Pro Platinum | `30 1e 02` | `34 24 00` | `33` (4x6), `43` (Letter) | 1200 | 16 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` |
+| Pro Platinum | `30 1e 02` | `34 24 00` | `33` | 1200 | 16 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` |
 | Glossy II | `30 1d 02` | `34 23 00` | `32` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
+| Glossy II, High | `30 1d 03` | `34 23 00` | `32` | 1200 | 16 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` |
+| Pro Luster | `30 25 02` | `34 28 00` | `3f` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
+| Plus Semi-gloss | `30 1a 02` | `34 1f 00` | `2a` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
 | Matte | `30 0a 02` | `34 10 00` | `1c` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
 | Plain | `30 00 02` | `34 00 00` | `00` | 600 | 8 | 10 × `24 00 06`, empty | `CMYKcmRkHP` |
+| Plain, Fast | `30 00 01` | `34 00 00` | `00` | 600 | 8 | header `80 00 01`, 4 × `01 00 02` | `CMYK` |
 
 - The `(c`/`(l`/`(P` media codes are **exactly Gutenprint's existing entries**
-  `PhotoProPlat`, `PhotoPlusGloss2`, `PhotopaperMatte` and `Plain` — except that
-  Pro Platinum on **Letter** sent `(P` media `43`, not `33`. Gutenprint has other
-  per-model, per-size `(P` exceptions; this is one more (rule unknown, see open questions).
-- **Quality High** (`(c` byte 3 = `03`) changes nothing else: job #16's raster is
-  byte-identical to job #8 (Standard). The printer does the extra passes itself.
+  `PhotoProPlat`, `PhotoPlusGloss2`, `PhotopaperMatte` and `Plain`. The media
+  code follows the paper setting, not the size: Pro Platinum sends `33` on all
+  23 sizes (batch 02). The `43` in the first exploratory Letter jobs came from
+  some other paper setting, not yet identified.
+- `(c` byte 3 is the quality: `01` Fast, `02` Standard, `03` High. Canon's driver
+  offers only these three, and Fast only on Plain paper. Byte 1 is `32` for
+  Grayscale Printing (`30` otherwise); on Plain it still uses the colour inks.
+- **High on Pro Platinum and Plain** changes nothing else: on Pro Platinum the
+  raster is byte-identical to Standard (job #16 against #8), so the printer does
+  the extra passes itself. **High on Glossy II** switches to the Pro Platinum
+  format (1200 dpi, 2-bit, 11 channels with Q), with its own ink amounts.
+- **Fast on Plain** is 1-bit, CMYK only (Matte Black for K).
 - `ESC (P` size `34` = 4x6, `0d` = Letter (Gutenprint's codes). `ESC (t` header
   `80 80 01` is Gutenprint's default.
 
@@ -125,14 +136,28 @@ raster block, `F` alone = all lines blank). Gutenprint sends `ESC (F` with a
 - `04 00 10`: 4 bits per pixel (two per byte, high nibble first). Declares 16
   levels; values seen go up to 8 (k on matte), mostly 1–3.
 - `24 00 06` (packed flag 0x20, 6 levels): **3 pixels per byte**, proven by
-  geometry. **Not** Gutenprint's base-6 guess (`twelve2eight2`): Canon sends
-  codes up to 237. Codes 0–26 are three base-3 digits, one per pixel (levels
-  0–2): highlights use exactly 1, 3, 9 (one dot), 4, 10, 12, 13 and up to 26 (all
-  three at 2). Codes 27–237 carry the upper levels through a table we don't
-  have yet; saturated solids use 237/234/236/228, slightly lighter solids
-  224/194/166. `bjparse` decodes ≥ 27 provisionally as digit + 3. The real
-  table is a Phase 7 item (it must be in the driver), or a gray ramp on plain
-  paper will show the order codes appear in.
+  geometry. **Not** Gutenprint's base-6 table (`twelve2eight2`): Canon sends
+  codes up to 237. The code for pixel levels (a, b, c), each 0–5, is
+
+      (a ≥ 3) << 7 | (b ≥ 3) << 6 | (c ≥ 3) << 5 | 9·(a mod 3) + 3·(b mod 3) + (c mod 3)
+
+  Bits 0–4 are three base-3 digits, first pixel most significant, and bits 7, 6, 5
+  add 3 to pixels 0, 1, 2. That gives 6 × 6 × 6 = 216 codes. Evidence, from the
+  batch 02 fine ramps on Plain and Glossy II:
+  - In all 26 captures with packed channels (90 million bytes, 96 distinct
+    codes), bits 0–4 never exceed 26. With random codes this would happen
+    about once in 100,000 tries.
+  - As a ramp darkens, codes arrive in groups that hold every arrangement of
+    one set of levels: 1, 3, 9 (one pixel at 1), then 4, 10, 12, …, 26 (2, 2, 2),
+    then 56, 84, 136 (2, 2, 3), then 114, 166, 194 (2, 3, 3), then 224 (3, 3, 3,
+    solid cyan). Black continues with 225, 227, 233 (3, 3, 4), then
+    228, 234, 236 (3, 4, 4), and ends at 237 (4, 4, 4). Each step adds one third
+    of a level, as an ordered dither would.
+  - Of the six ways to give bits 7, 6, 5 to the pixels, this one gives the
+    smallest spread of levels inside a byte (0.80 against 0.99 to 1.21).
+  - The mean level of each ramp's main ink rises at every step.
+
+  Level 5 is never sent; the highest is 4 (solid black is 4, 4, 4).
 - Dot levels actually used (all Pro Platinum captures): level 3 never appears
   on any channel. Level 2 appears only on k (solid black: about 2/3 of its dots),
   m, and a handful of M/Y/R dots. Every other channel uses only level 1.
@@ -319,29 +344,23 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
   and leaves `K` empty. Either the printer routes `k` to Matte Black when the
   media code is matte, or Canon really uses Photo Black on that paper. A real
   print would settle it (Matte Black looks much deeper on matte paper).
-- The `24 00 06` code table above level 2. It blocks Glossy II, Matte and Plain:
-  Canon's Glossy II table puts P (Chroma Optimizer) above level 2 over much of the
-  cube (mean 1.0, max 3.4 in 600-dpi levels), so clipping to the known codes 0–26
-  is not good enough. **[D]** Not stored in the clear in Canon's driver package
-  (PRO-10 series Printer Driver 1.06, `p86l-win-pro_10-1_06-ea32_2.exe`): searching
-  every file of the 64-bit driver for a code table (6×6×6, padded strides, 8/16/32-bit,
-  both pixel orders) or a decode list whose codes 0–26 are the base-3 digits found
-  nothing. The driver keeps its per-media data in `cnb_4100.tbl`, "DataBase
-  Management System for Canon Inkjet Printer": an index naming each media's ICC
-  profile (`CNBBE*.icm`, about 20), then about 1.3 MB of records that are not
-  zlib, deflate, LZMA or bzip2 (compressed with Canon's own method, or encrypted).
-  Next: static analysis of the DLL that reads it, or a plain-paper gray ramp
-  capture (every channel uses `24 00 06` there).
+- How much ink each `24 00 06` level puts down (the code itself is solved,
+  see Raster formats). **[D]** No code table is stored in the clear in Canon's
+  driver package (PRO-10 series Printer Driver 1.06): the bit layout above
+  explains why. The driver keeps its per-media data in `cnb_4100.tbl`,
+  "DataBase Management System for Canon Inkjet Printer": an index naming each
+  media's ICC profile (`CNBBE*.icm`, about 20), then about 1.3 MB of records
+  that are not zlib, deflate, LZMA or bzip2.
 - What the `04 00 10` levels mean (dot sizes / counts), and why k reaches 8.
 - 2-bit levels 1/2/3: the ink map (R6) shows density rising 1 < 2 < 3, with level 2
   at 50% coverage close to level 1 solid (suggests drop count, not drop size).
   Level 3 prints although Canon never sends it. Measure, don't guess, once there
   is a way to measure.
-- Rule for `ESC (P` media `33` vs `43` on Pro Platinum (4x6 vs Letter): which
-  sizes get which.
+- Which paper setting sends `ESC (P` media `43` (seen only in the first
+  exploratory Letter jobs; batch 02 part D should show it).
 - How the CO amount is computed, and what the driver's Chroma Optimizer
   setting (Auto / Overall) changes.
-- Luster, Semi-gloss and fine-art media codes (not captured yet).
+- Fine-art media codes (batch 02 part D).
 - Gutenprint's CUPS filter with `StpiShrinkOutput=Crop` or `Expand` gives an
   all-black page on the PRO-10 (k everywhere). The default, Shrink, works but
   scales a 4x6 page unevenly (0.931 × 0.944) into the printable area. Generic

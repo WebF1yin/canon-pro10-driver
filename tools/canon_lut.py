@@ -21,8 +21,8 @@ Chroma Optimizer (P, Q) table does not. derive_4x6() makes the Pro Platinum tabl
 
 Glossy II (rgb_cube9__glossy2, printed on 4x6 at 600 dpi, 4-bit): read in drop
 units (level / 4, see planes_drops) so it compares with Pro Platinum directly; no
-CO refit needed (same paper size), exact black handled as above. P levels above 2
-rest on the provisional decode of packed codes >= 27 (docs/protocol).
+CO refit needed (same paper size), exact black handled as above. P is packed
+(3 pixels of 6 levels per byte); its level is counted the same way.
 
 Usage:  uv run tools/canon_lut.py [CAPTURE.prn]
 Output: data/canon_proplat_std_cube9.npz (as measured, Letter, media 0x43) and

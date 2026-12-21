@@ -27,10 +27,10 @@ in one byte (Gutenprint: 5 pixels of 3 levels, or 3 pixels of 5 or 6 levels,
 as base-<levels> digits, first pixel most significant).
 
 PRO-10 "24 00 06" (3 pixels, 6 levels) is NOT base-6: Canon sends codes up to
-237. Codes 0..26 are three base-3 digits, one per pixel (levels 0..2), which
-is certain from highlights. Codes >= 27 carry the upper levels through a table
-not yet known; they decode here *provisionally* as digit + 3 (see
-docs/protocol/README.md). Good enough for coverage previews, not for levels.
+237. Bits 0-4 hold three base-3 digits, one per pixel (first pixel most
+significant), and bits 7, 6, 5 each add 3 to pixels 0, 1, 2: level = 3 * flag +
+digit, 0..5. That is 6 x 6 x 6 = 216 codes; bits 0-4 above 26 never occur
+(none in 90 million captured bytes). See docs/protocol/README.md.
 
 Everything here is a hypothesis taken from Gutenprint until a PRO-10 capture
 confirms it; record confirmations in docs/protocol/.
@@ -358,7 +358,7 @@ class PixFmt:
     """How one channel's pixels are stored in a decoded raster line."""
 
     bits: int = 1
-    base: int = 0    # > 0: packed, several pixels as base-`base` digits per byte
+    base: int = 0    # > 0: packed, several pixels of `base` levels per byte
     levels: int = 0  # ESC (t level count (values 0..levels-1); 0 = unknown
 
     @classmethod
@@ -367,7 +367,7 @@ class PixFmt:
 
     @classmethod
     def parse(cls, s: str | int | "PixFmt") -> "PixFmt":
-        """'2' -> 2 bit; '4/6' -> 4-bit values packed base 6 (3 pixels per byte)."""
+        """'2' -> 2 bit; '4/6' -> 6-level values packed 3 per byte (Canon's code for 6)."""
         if isinstance(s, PixFmt):
             return s
         if isinstance(s, int):
@@ -403,10 +403,13 @@ def unpack_np(line: bytes, fmt: "int | str | PixFmt"):
     fmt = PixFmt.parse(fmt)
     a = np.frombuffer(line, np.uint8)
     if fmt.base == 6:
-        # Canon 3-pixel 6-level code: exact below 27, provisional above.
-        t = a % 27
+        # Canon 3-pixel 6-level code: bits 0-4 base-3 digits, bits 7/6/5 add 3.
+        t = a & 31
+        if t.size and int(t.max()) > 26:
+            raise ValueError(f"packed code {int(a[t > 26][0])} is not a Canon 3x6 code")
         digits = np.stack([t // 9, (t // 3) % 3, t % 3], axis=1)
-        return (digits + np.where(a >= 27, 3, 0)[:, None]).astype(np.uint8).ravel()
+        flags = (a[:, None] >> np.array([7, 6, 5], np.uint8)) & 1
+        return (digits + 3 * flags).astype(np.uint8).ravel()
     if fmt.base:
         n = fmt.per_byte
         div = fmt.base ** np.arange(n - 1, -1, -1)
