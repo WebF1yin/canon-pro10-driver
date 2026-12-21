@@ -190,22 +190,43 @@ Chroma Optimizer (P, Q) is fitted, about 3% rms. Built with
 - `replays/N_seam_gray_ramp.prn`, 7218105 bytes, sha256 `c3c371de74fd3ef1…`.
 - Canon's capture, the right half of every patch re-rendered by us. Any step at the
   seam is a difference from Canon (ink amount or dither).
-- Result: (pending photo)
+- Result: **printed, no visible seam** (photo `photos/2026-12-20_N.jpg`): our
+  rendering matches Canon's. But the whole ramp is far too dark: gray 76 and below
+  look black, and the light grays have a pinkish cast.
 
 ## R19 — O: seam test, colour ramps
 
 - `replays/O_seam_color_ramps.prn`, 8302091 bytes, sha256 `acb28263356ffedc…`.
-- Result: (pending photo)
+- Result: **printed, no visible seam** (photo `photos/2026-12-20_O.jpg`).
 
 ## R20 — P: ColorChecker, Canon's table
 
 - `replays/P_colorchecker_canon_table.prn`, 26511690 bytes, sha256 `566020b13adfbcd6…`.
 - testimages `colorchecker` (the card's 24 sRGB values), turned a quarter turn on the page.
   To be photographed next to the real card and measured with `tools/photo_check.py`.
-- Result: (pending photo)
+- Result: **printed, far too dark** (photo `photos/2026-12-20_P.jpg`, patch points in
+  `photos/points/2026-12-20_P.json`). Lighting-corrected against the paper:
+  mean dE00 16.2 against the card, mean dL* -17.7; neutral 5 at L* 27 instead of 47.
+  As N shows this is Canon's own ink recipe, the suspect is the paper.
 
 ## R21 — Q: ColorChecker, current Gutenprint
 
 - `replays/Q_gp_colorchecker.prn`, 11100279 bytes, sha256 `063d0dfb7400d8f2…`.
 - The same chart through `tools/gp_job.sh` (Gutenprint's own colour, Shrink placement), for comparison.
+- Result: **printed** (photo `photos/2026-12-20_Q.jpg`, points `photos/points/2026-12-20_Q.json`).
+  Lighting-corrected: mean dE00 9.7, mean dL* +0.6. Grays are close (dE00 1.4-4),
+  colours undersaturated (chroma 15-28 low on blues, greens, magenta, reds), cyan
+  far too dark (L* 27 instead of 54).
+
+Photo method: the sheet's paper brightness varied 0.6x top to bottom in these
+photos (uneven light, phone tone mapping), so `photo_check.py` now divides each
+patch by the fitted paper brightness at its position (`<chart>_paper` points).
+
+## R22, R23 — Canon's primaries job, Pro Platinum vs Glossy II settings
+
+- Canon's own captures, unmodified: `captures/2026-12-20/primaries__proplat__std__a.prn`
+  (sha256 `e793bbd1802a0e2b…`, job 48) and `primaries__glossy2__std__a.prn`
+  (sha256 `ad6b0f353d4ae54a…`, job 49: 600 dpi, 4-bit, 10 channels), both on the same 4x6 paper.
+- Question: does the paper behave like Pro Platinum? If the Glossy II job matches the
+  card and the Pro Platinum one is dark, the paper takes ink like Glossy II.
 - Result: (pending photo)

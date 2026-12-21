@@ -13,8 +13,18 @@ sRGB values -> XYZ, D65). Every chart is measured through that model, and each
 printed patch is compared with the card's same patch (both measured, so
 uniform camera errors cancel) and with the target value, as CIEDE2000.
 
+Lighting: phone photos of a desk are rarely evenly lit (a 4x6 sheet can fall
+off 30% from one end to the other) and phones tone-map large white areas
+differently from small patches. If "<chart>_paper" lists points on the blank
+paper around a print, the paper's brightness is fitted (a + bx + cy + dxy, per
+channel, linear light) and each patch is divided by the paper at its own
+position, then scaled so paper white equals the card's white patch. The result
+is media-relative: it judges the ink, assuming the paper is about as white as
+the card's patch 19 (L* 96).
+
 Usage: uv run tools/photo_check.py PHOTO.jpg CORNERS.json
-CORNERS.json: {"card": [[x,y]*4], "P": [[x,y]*4], ...}  (pixel coords, patches 1,6,19,24)
+CORNERS.json: {"card": [[x,y]*4], "P": [[x,y]*4], "P_paper": [[x,y], ...], ...}
+              (pixel coords; charts by patches 1, 6, 19, 24)
 """
 
 from __future__ import annotations
@@ -99,19 +109,39 @@ def main() -> int:
     img = np.asarray(Image.open(photo).convert("RGB"))
     target_xyz = srgb_to_lin(COLORCHECKER) @ M_SRGB.T
     target_lab = xyz_to_lab(target_xyz)
-    raw = {k: sample(img, centres(v)) for k, v in corners.items()}
+    charts = {k: v for k, v in corners.items() if not k.endswith("_paper")}
+    raw = {k: sample(img, centres(v)) for k, v in charts.items()}
     lin = {k: srgb_to_lin(v) for k, v in raw.items()}
+    for k in list(charts):
+        paper = corners.get(k + "_paper")
+        if not paper:
+            continue
+        pp = np.asarray(paper, float)
+        pv = srgb_to_lin(np.array([np.median(img[int(y) - 10:int(y) + 10, int(x) - 10:int(x) + 10]
+                                             .reshape(-1, 3), 0) for x, y in pp]))
+        def basis(q):
+            return np.c_[np.ones(len(q)), q[:, 0], q[:, 1], q[:, 0] * q[:, 1]]
+        coef, *_ = np.linalg.lstsq(basis(pp), pv, rcond=None)
+        here = basis(centres(charts[k])) @ coef
+        Y = pv @ [0.2126, 0.7152, 0.0722]
+        print(f"{k}: paper brightness varies {Y.min() / Y.max():.2f}x across the sheet;"
+              f" paper / card white {Y.mean() / (lin['card'][18] @ [0.2126, 0.7152, 0.0722]):.2f}")
+        lin[k + " raw"] = lin[k]
+        lin[k] = lin[k] / here * lin["card"][18]
     X = np.c_[lin["card"], np.ones(24)]
     M, *_ = np.linalg.lstsq(X, target_xyz, rcond=None)
     lab = {k: xyz_to_lab(np.c_[v, np.ones(24)] @ M) for k, v in lin.items()}
     fit = de2000(lab["card"], target_lab)
     print(f"camera fit on the card: mean dE00 {fit.mean():.2f}, max {fit.max():.2f} ({NAMES[fit.argmax()]})")
-    for k in corners:
+    for k in lin:
         if k == "card":
             continue
         d_card, d_tgt = de2000(lab[k], lab["card"]), de2000(lab[k], target_lab)
+        dL = (lab[k] - lab["card"])[:, 0]
         print(f"\n{k}: mean dE00 vs card {d_card.mean():.2f} (max {d_card.max():.2f}),"
-              f" vs target {d_tgt.mean():.2f}")
+              f" vs target {d_tgt.mean():.2f}; mean dL* {dL.mean():+.1f}")
+        if k.endswith(" raw"):
+            continue
         print(f"  {'patch':14} {'L* a* b* print':>20} {'card':>20}  dE  dL   dC")
         for i, n in enumerate(NAMES):
             pl, cl = lab[k][i], lab["card"][i]
