@@ -282,7 +282,19 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
   and leaves `K` empty. Either the printer routes `k` to Matte Black when the
   media code is matte, or Canon really uses Photo Black on that paper. A real
   print would settle it (Matte Black looks much deeper on matte paper).
-- The `24 00 06` code table above level 2.
+- The `24 00 06` code table above level 2. It blocks Glossy II, Matte and Plain:
+  Canon's Glossy II table puts P (Chroma Optimizer) above level 2 over much of the
+  cube (mean 1.0, max 3.4 in 600-dpi levels), so clipping to the known codes 0–26
+  is not good enough. **[D]** Not stored in the clear in Canon's driver package
+  (PRO-10 series Printer Driver 1.06, `p86l-win-pro_10-1_06-ea32_2.exe`): searching
+  every file of the 64-bit driver for a code table (6×6×6, padded strides, 8/16/32-bit,
+  both pixel orders) or a decode list whose codes 0–26 are the base-3 digits found
+  nothing. The driver keeps its per-media data in `cnb_4100.tbl`, "DataBase
+  Management System for Canon Inkjet Printer": an index naming each media's ICC
+  profile (`CNBBE*.icm`, about 20), then about 1.3 MB of records that are not
+  zlib, deflate, LZMA or bzip2 (compressed with Canon's own method, or encrypted).
+  Next: static analysis of the DLL that reads it, or a plain-paper gray ramp
+  capture (every channel uses `24 00 06` there).
 - What the `04 00 10` levels mean (dot sizes / counts), and why k reaches 8.
 - 2-bit levels 1/2/3: the ink map (R6) shows density rising 1 < 2 < 3, with level 2
   at 50% coverage close to level 1 solid (suggests drop count, not drop size).
