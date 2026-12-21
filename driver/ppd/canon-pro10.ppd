@@ -3,7 +3,7 @@
 *% Canon PIXMA PRO-10: open CUPS driver (filter rastertopro10).
 *% Prints in the modes Canon's driver uses for each paper, bordered or borderless.
 *FormatVersion: "4.3"
-*FileVersion: "0.4.0"
+*FileVersion: "0.5.0"
 *LanguageVersion: English
 *LanguageEncoding: ISOLatin1
 *PCFileName: "PRO10.PPD"
@@ -11,7 +11,7 @@
 *Product: "(PRO-10 series)"
 *ModelName: "Canon PIXMA PRO-10"
 *ShortNickName: "Canon PIXMA PRO-10 (open)"
-*NickName: "Canon PIXMA PRO-10, open driver 0.4"
+*NickName: "Canon PIXMA PRO-10, open driver 0.5"
 *1284DeviceID: "MFG:Canon;CMD:BJL,BJRaster3,IVEC;MDL:PRO-10 series;CLS:PRINTER;DES:Canon PRO-10 series;"
 *PSVersion: "(3010.000) 0"
 *LanguageLevel: "3"
@@ -25,6 +25,10 @@
 *cupsModelNumber: 0
 *cupsManualCopies: True
 *cupsFilter: "application/vnd.cups-raster 100 rastertopro10"
+*cupsFilter: "application/vnd.cups-command 100 commandtopro10"
+*% Maintenance (commandtopro10): "Clean all" cleans the print head, "Clean deep" deep-cleans
+*% it, "PrintSelfTestPage" prints the nozzle check pattern.
+*cupsCommands: "Clean PrintSelfTestPage"
 *cupsLanguages: "en"
 
 *% --- Page sizes (tools/make_sizes.py) ---
@@ -183,34 +187,58 @@
 *PaperDimension DoublePostcard/Hagaki 2 (200 x 148 mm): "567 420"
 *% --- End of page sizes ---
 
+*% Custom sizes, in Canon's range for the PRO-10: 89 x 127 mm to 329 x 676 mm from the
+*% rear tray, up to 355.6 mm (14 in) wide from the manual feed slot. Bordered only.
+*VariablePaperSize: True
+*MaxMediaWidth: "1008"
+*MaxMediaHeight: "1916"
+*CustomPageSize True: "pop pop pop <</PageSize[5 -2 roll]/ImagingBBox null>>setpagedevice"
+*ParamCustomPageSize Width: 1 points 252 1008
+*ParamCustomPageSize Height: 2 points 360 1916
+*ParamCustomPageSize WidthOffset: 3 points 0 0
+*ParamCustomPageSize HeightOffset: 4 points 0 0
+*ParamCustomPageSize Orientation: 5 int 0 0
+
 *OpenUI *MediaType/Media Type: PickOne
 *OrderDependency: 10 AnySetup *MediaType
 *DefaultMediaType: PhotoProPlat
 *% Canon's papers in the order of Canon's menu. Other Glossy Paper (Wide Margins) and the
-*% fine-art papers print only on the Art Paper Margin 30 sizes; Museum Etching and Canvas
-*% feed from the manual feed slot. Hawk's Tune is Pro Platinum mode with lighter, less
-*% inky colours, for budget glossy paper.
+*% fine-art papers print only on the Art Paper Margin 30 sizes (or a custom size, with 30 mm
+*% margins at the top and bottom); Museum Etching, Premium Matte, both Premium Fine Art and
+*% Canvas feed from the manual feed slot. Crystal Grade prints in Pro Platinum N's mode,
+*% Premium Matte and Premium Fine Art in Museum Etching's (with their own colours), as
+*% Canon's own modes for them need a data block from Canon's driver. Hawk's Tune is Pro
+*% Platinum mode with lighter, less inky colours, for budget glossy paper.
 *MediaType Plain/Plain Paper: "<</MediaType(Plain)>>setpagedevice"
 *MediaType PhotoPlusGloss2/Photo Paper Plus Glossy II: "<</MediaType(PhotoPlusGloss2)>>setpagedevice"
 *MediaType PhotoProPlatN/Photo Paper Pro Platinum N: "<</MediaType(PhotoProPlatN)>>setpagedevice"
 *MediaType PhotoProPlat/Photo Paper Pro Platinum: "<</MediaType(PhotoProPlat)>>setpagedevice"
+*MediaType PhotoProCrystalGrade/Photo Paper Pro Crystal Grade: "<</MediaType(PhotoProCrystalGrade)>>setpagedevice"
 *MediaType PhotoProLuster/Photo Paper Pro Luster: "<</MediaType(PhotoProLuster)>>setpagedevice"
 *MediaType PhotoProSemiGloss/Photo Paper Plus Semi-gloss: "<</MediaType(PhotoProSemiGloss)>>setpagedevice"
 *MediaType PhotopaperMatte/Matte Photo Paper: "<</MediaType(PhotopaperMatte)>>setpagedevice"
 *MediaType OtherGlossyWide/Other Glossy Paper (Wide Margins): "<</MediaType(OtherGlossyWide)>>setpagedevice"
 *MediaType OtherGlossy/Other Glossy Paper: "<</MediaType(OtherGlossy)>>setpagedevice"
 *MediaType FineArtMuseumEtching/Fine Art Museum Etching: "<</MediaType(FineArtMuseumEtching)>>setpagedevice"
+*MediaType PhotoProPremiumMatte/Photo Paper Pro Premium Matte: "<</MediaType(PhotoProPremiumMatte)>>setpagedevice"
+*MediaType FineArtPremiumSmooth/Premium Fine Art Smooth: "<</MediaType(FineArtPremiumSmooth)>>setpagedevice"
+*MediaType FineArtPremiumRough/Premium Fine Art Rough: "<</MediaType(FineArtPremiumRough)>>setpagedevice"
 *MediaType FineArtOther1/Other Fine Art Paper 1: "<</MediaType(FineArtOther1)>>setpagedevice"
 *MediaType FineArtOther2/Other Fine Art Paper 2: "<</MediaType(FineArtOther2)>>setpagedevice"
 *MediaType Canvas/Canvas: "<</MediaType(Canvas)>>setpagedevice"
+*MediaType HagakiA/Hagaki A: "<</MediaType(HagakiA)>>setpagedevice"
+*MediaType InkJetHagaki/Ink Jet Hagaki: "<</MediaType(InkJetHagaki)>>setpagedevice"
+*MediaType Hagaki/Hagaki: "<</MediaType(Hagaki)>>setpagedevice"
 *MediaType HawksTune/Hawk's Tune (lighter, less ink): "<</MediaType(HawksTune)>>setpagedevice"
 *CloseUI: *MediaType
 
 *OpenUI *cupsPrintQuality/Print Quality: PickOne
 *OrderDependency: 10 AnySetup *cupsPrintQuality
 *DefaultcupsPrintQuality: Normal
-*% High: plain paper, Pro Platinum and Glossy II (its own 1200 dpi mode). The papers that
-*% Canon's driver prints only at High always print at High.
+*% Fast: plain paper only (others print at Standard). High: every paper but Hagaki; Glossy
+*% II has its own 1200 dpi mode for it. The papers that Canon's driver prints only at High
+*% always print at High.
+*cupsPrintQuality Draft/Fast: ""
 *cupsPrintQuality Normal/Standard: ""
 *cupsPrintQuality High/High: ""
 *CloseUI: *cupsPrintQuality
@@ -218,7 +246,9 @@
 *OpenUI *ColorModel/Color Mode: PickOne
 *OrderDependency: 10 AnySetup *ColorModel
 *DefaultColorModel: RGB
+*% Grayscale: the filter turns colour into grey as Canon's driver does (the raster stays RGB).
 *ColorModel RGB/Color: "<</cupsColorOrder 0/cupsColorSpace 1/cupsBitsPerColor 8>>setpagedevice"
+*ColorModel Gray/Grayscale: "<</cupsColorOrder 0/cupsColorSpace 1/cupsBitsPerColor 8>>setpagedevice"
 *CloseUI: *ColorModel
 
 *OpenUI *Resolution/Resolution: PickOne

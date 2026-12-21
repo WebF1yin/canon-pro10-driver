@@ -5,7 +5,11 @@ native job format, the way Canon's own driver sends it for each paper: its
 resolution, ten inks, and Canon's ink and Chroma Optimizer amounts for that paper.
 
 It prints from any Linux program that prints: photo editors, browsers, PDF
-viewers, office programs.
+viewers, office programs. It also runs the printer's nozzle check and head
+cleaning (see Maintenance).
+
+It is free software, GPL-2.0-or-later (see `LICENSE`), written from scratch by
+watching what Canon's driver sends. It contains no Canon code or data blocks.
 
 ## Install
 
@@ -44,6 +48,10 @@ PPD-based driver gets it; it refers to CUPS 3 and doesn't affect printing.
 
 To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue too).
 
+`install.sh` installs two CUPS filters, `rastertopro10` (printing) and
+`commandtopro10` (maintenance), the PPD, and the `pro10-maintenance` command in
+`/usr/local/bin`.
+
 ## Options
 
 - **Media Size**: every size Canon's driver offers, with Canon's margins: US
@@ -53,26 +61,43 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
   versions of Letter, 11 x 17, A4, A3 and A3+ (30 mm at top and bottom).
   **Borderless** (the "(Borderless)" entries) on the sizes where Canon offers it:
   Letter, A4, A3, A3+, 4 x 6, 5 x 7, 8 x 10, 10 x 12, 14 x 17, L, 2L and Hagaki.
+
+  **Custom sizes**: any size from 3.5 x 5 in to 14 x 26.6 in (89 x 127 mm to
+  355.6 x 676 mm), from the print dialog's custom size, or
+  `-o media=Custom.5x5in` / `-o PageSize=Custom.130x180mm` on the command line.
+  Custom sizes print with the standard margins (30 mm at top and bottom on the
+  papers that need Art Paper Margin 30), never borderless. The rear tray takes paper
+  up to 329 mm (12.95 in) wide; wider paper goes in the manual feed slot. Some
+  programs show a custom size as "5x5.Borderless": that's CUPS's name for it,
+  and it still prints with margins.
 - **Media Type** (the paper): Canon's papers, in the order of Canon's menu, each
   sent the way Canon's driver 1.06 sends it (resolution, inks, Chroma Optimizer,
   paper source, quality) with Canon's ink amounts for that paper, plus Hawk's Tune.
 
   | Media Type | Keyword | Notes |
   |---|---|---|
-  | Plain Paper | `Plain` | 600 dpi, Matte Black |
+  | Plain Paper | `Plain` | 600 dpi, Matte Black; Fast, Standard, High |
   | Photo Paper Plus Glossy II | `PhotoPlusGloss2` | 600 dpi; High: 1200 dpi, its own ink amounts |
-  | Photo Paper Pro Platinum N | `PhotoProPlatN` | 1200 dpi; bordered only (see Limits) |
+  | Photo Paper Pro Platinum N | `PhotoProPlatN` | 1200 dpi; High\*, borderless\* |
   | Photo Paper Pro Platinum | `PhotoProPlat` | 1200 dpi |
-  | Photo Paper Pro Luster | `PhotoProLuster` | 600 dpi |
-  | Photo Paper Plus Semi-gloss | `PhotoProSemiGloss` | as Pro Luster (Canon sends the same dots) |
-  | Matte Photo Paper | `PhotopaperMatte` | 600 dpi, no Chroma Optimizer |
+  | Photo Paper Pro Crystal Grade | `PhotoProCrystalGrade` | \* as Pro Platinum N at High |
+  | Photo Paper Pro Luster | `PhotoProLuster` | 600 dpi; High\* |
+  | Photo Paper Plus Semi-gloss | `PhotoProSemiGloss` | as Pro Luster (Canon sends the same dots); High\* |
+  | Matte Photo Paper | `PhotopaperMatte` | 600 dpi, no Chroma Optimizer; High\* |
   | Other Glossy Paper (Wide Margins) | `OtherGlossyWide` | 1200 dpi, High, Art Paper Margin 30 sizes |
-  | Other Glossy Paper | `OtherGlossy` | 1200 dpi, High; bordered only |
-  | Fine Art Museum Etching | `FineArtMuseumEtching` | 600 dpi, Matte Black, Art Paper Margin 30, manual feed slot |
+  | Other Glossy Paper | `OtherGlossy` | 1200 dpi, High; borderless\* |
+  | Fine Art Museum Etching | `FineArtMuseumEtching` | 600 dpi, Matte Black, Art Paper Margin 30, manual feed slot; High\* |
+  | Photo Paper Pro Premium Matte | `PhotoProPremiumMatte` | \* as Museum Etching at High, its own ink amounts |
+  | Premium Fine Art Smooth | `FineArtPremiumSmooth` | \* as Museum Etching at High, its own ink amounts |
+  | Premium Fine Art Rough | `FineArtPremiumRough` | \* as Premium Fine Art Smooth |
   | Other Fine Art Paper 1 | `FineArtOther1` | as Museum Etching, from the rear tray, High |
   | Other Fine Art Paper 2 | `FineArtOther2` | as Canvas, from the rear tray, High |
   | Canvas | `Canvas` | 600 dpi, Matte Black, High, Art Paper Margin 30, manual feed slot |
+  | Hagaki A, Ink Jet Hagaki, Hagaki | `HagakiA`, `InkJetHagaki`, `Hagaki` | Canon's setup; colours\* from plain paper (Hagaki, Hagaki A) or Matte (Ink Jet Hagaki) |
   | Hawk's Tune (lighter, less ink) | `HawksTune` | Pro Platinum mode, lighter, less ink |
+
+  \* Extrapolated: not captured from Canon's driver, so it hasn't been compared
+  with Canon's output. See "Extrapolated" below.
 
   Hawk's Tune is for budget glossy papers that print dark with Canon's settings:
   about 2/3 stop brighter in the mid-tones (less in the highlights, more in the
@@ -80,25 +105,95 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
   glossy, checked against an X-Rite ColorChecker.
 
   Other Glossy Paper (Wide Margins) and the fine-art papers print only on the "Art
-  Paper Margin 30" sizes, as in Canon's driver; on any other size the job stops
-  with a message that names them. Museum Etching and Canvas feed from the manual
-  feed slot at the back (the job's status says so).
-- **Print Quality**: Standard or High (`cupsPrintQuality=High`, or IPP
-  `print-quality=5`). High is on Plain, Pro Platinum, Hawk's Tune and Plus Glossy
-  II. The papers Canon's driver prints only at High (both Other Glossy, Other Fine
-  Art 1 and 2, Canvas) always print at High; the others print at Standard.
+  Paper Margin 30" sizes (or a custom size), as in Canon's driver; on any other
+  size the job stops with a message that names them. Museum Etching, Premium Matte,
+  both Premium Fine Art papers and Canvas feed from the manual feed slot at the
+  back (the job's status says so).
+- **Print Quality**: Fast, Standard or High (`cupsPrintQuality=Draft`, `Normal`,
+  `High`, or IPP `print-quality=3`, `4`, `5`).
+  - **Fast** is for plain paper only, as in Canon's driver: 600 dpi with only
+    cyan, magenta, yellow and Matte Black, one dot size, less ink. On any other
+    paper Fast prints at Standard.
+  - **High** is on every paper except the Hagaki papers. The papers Canon's driver
+    prints only at High (Crystal Grade, both Other Glossy, the fine-art papers
+    other than Museum Etching, Canvas) always print at High.
+- **Color Mode**: Color or Grayscale (`ColorModel=Gray`, or IPP
+  `print-color-mode=monochrome`). Grayscale turns the picture to gray the way
+  Canon's driver does (0.299 R + 0.587 G + 0.114 B) and tells the printer it's a
+  grayscale job. On plain paper it uses Canon's own gray ink mix (measured from
+  Canon's grayscale ramps); on the other papers it uses each paper's neutral grays
+  from its colour table\*.
 
 Pick the paper in the print dialog, or set the queue's default once:
 `lpadmin -p PRO-10 -o MediaType=HawksTune`. From the command line:
 `lp -d PRO-10 -o media=4x6 -o MediaType=HawksTune photo.jpg`, or
 `-o PageSize=4x6.Borderless` for borderless, `-o print-quality=5` for High,
+`-o print-color-mode=monochrome` for grayscale,
 `-o MediaType=Canvas -o PageSize=Letter.Art30` for canvas.
 
 Driver 0.1 had a separate Colour Profile option (`Profile=Canon` or
 `Profile=HawksTune`). The filter still honours it, from a job or from a queue set
 up with 0.1.
 
-## Limits (version 0.4)
+## Maintenance
+
+From the printer's page in your system's printer settings (or the CUPS page,
+http://localhost:631, *Maintenance* menu): **Print Test Page** prints the
+printer's nozzle check pattern, and **Clean Print Heads** cleans all colours. Or
+from a terminal:
+
+```sh
+pro10-maintenance nozzle-check   # the nozzle check pattern (load Letter or A4 plain paper)
+pro10-maintenance clean          # Cleaning, all colours
+pro10-maintenance deep-clean     # Deep Cleaning, all colours (uses much more ink)
+```
+
+It picks the first printer set up with this driver; add the printer's name to pick
+another (`pro10-maintenance clean PRO-10`). Clean only when the nozzle check shows
+gaps, and run Deep Cleaning only when two cleanings didn't fix them.
+
+The commands are the BJL commands Canon's Linux drivers and Gutenprint use
+(`@Cleaning=1ALL`, `@Cleaning=2ALL`, `@TestPrint=NozzleCheck`), framed as Canon's
+Windows driver frames a maintenance job\*. Ink levels show in your system's
+printer settings already: the printer reports them over the network.
+
+## Troubleshooting
+
+- **The printer stops mid-page, or feeds out a half-printed page.** The data
+  isn't reaching the printer fast enough: a 4 x 6 photo is 10-25 MB, a Letter page
+  up to 60 MB. On a weak Wi-Fi link the printer waits, then gives up and ejects the
+  sheet. Use Ethernet (the PRO-10 has a port) or USB, or put the computer and the
+  printer on a stronger Wi-Fi link (5 GHz, closer to the router). Reconnecting the
+  computer's Wi-Fi or restarting the printer clears a stalled link. In the CUPS
+  error log this shows up as `Broken pipe` or `write failed`.
+- **A paper or quality isn't what you picked.** The job's status line says what
+  printed (for example "Canon PRO-10, Photo Paper Pro Platinum, High quality,
+  colour, colour profile Canon"), and why when the driver changed something
+  (Fast on photo paper, High on Hagaki, a paper that needs the manual feed slot).
+
+## Extrapolated
+
+These are built from the parts of Canon's driver that were captured, not captured
+themselves, so they haven't been compared with Canon's output:
+
+- High on Pro Platinum N, Luster, Semi-gloss, Matte and Museum Etching: the
+  Standard setup with the High quality code, as Canon's High is on Pro Platinum and
+  plain paper.
+- Borderless on Pro Platinum N, Crystal Grade and Other Glossy.
+- Crystal Grade, Premium Matte and Premium Fine Art Smooth and Rough. Canon's
+  driver sends each of them a block of data whose meaning isn't known; this driver
+  doesn't copy it. Crystal Grade prints as Pro Platinum N at High (Canon sends it
+  the same dots); the other three as Museum Etching at High, with their own ink
+  amounts (Rough with Smooth's).
+- The Hagaki papers' colours (their setups are Canon's).
+- Fast quality's ink amounts: fitted from Canon's Fast and Standard gray ramps
+  (`tools/plain_modes.py`). The setup is Canon's.
+- Grayscale on papers other than plain paper.
+- Custom sizes: the page setup uses the size code Gutenprint uses for custom
+  sizes on Canon printers.
+- Maintenance: the framing of the commands.
+
+## Limits (version 0.5)
 
 - Bordered margins are 3.4 mm at the sides (6.4 mm on Letter and Legal), 3 mm
   at the top and 5 mm at the bottom. Programs that "fit to page" scale into that
@@ -112,14 +207,11 @@ up with 0.1.
   paper's small feed offset would otherwise show on one or two sides.
 - Sizes print from the rear tray, as Canon's driver sends them (14 x 17
   included); Museum Etching and Canvas from the manual feed slot.
-- Not yet: Photo Paper Pro Crystal Grade, Photo Paper Pro Premium Matte and
-  Premium Fine Art Smooth and Rough (Canon's driver sends each of them a block of
-  data whose meaning isn't known), the Hagaki papers, printable discs, Fast
-  quality, and High on Pro Platinum N, Luster, Semi-gloss, Matte and Museum
-  Etching (not captured from Canon's driver).
+- Not yet: printable discs, Black and White Photo Print (Canon's gray-inks-only
+  mode), the borderless enlargement slider, and maintenance beyond nozzle check
+  and cleaning (head alignment, bottom plate cleaning, quiet mode).
 - Borderless on Pro Platinum, Plus Glossy II, Luster, Semi-gloss, Matte and
-  Hawk's Tune. Canon's driver may offer it on Pro Platinum N and Other Glossy
-  too; that isn't captured yet, so they print with borders.
+  Hawk's Tune, and (extrapolated) Pro Platinum N, Crystal Grade and Other Glossy.
 - The ink amounts for the papers other than Pro Platinum and Glossy II come from
   one colour chart per paper; with no gray ramp on those, the darkest grays are
   estimated, so near-black tones may differ slightly from Canon's. So far only
@@ -135,9 +227,12 @@ up with 0.1.
 `rastertopro10` reads CUPS raster (8-bit RGB, 300 dpi). Each pixel goes through
 the chosen profile, then Canon's RGB-to-ink table for the paper, to the
 amount of each ink. A blue-noise threshold turns the amounts into dots. The dots
-are packed two bits per dot, compressed, and framed as the printer expects. The
-colour tables are compiled in (`src/pro10-tables.h`), so the driver needs
-nothing at run time but CUPS.
+are packed (one, two or four bits per dot, by mode), compressed, and framed as
+the printer expects. The colour tables are compiled in (`src/pro10-tables.h`),
+so the driver needs nothing at run time but CUPS.
+
+`commandtopro10` turns the CUPS maintenance commands (`Clean`,
+`PrintSelfTestPage`) into the printer's maintenance job.
 
 Canon's ink tables were measured from what Canon's Windows driver sends for a
 9 x 9 x 9 RGB test chart. The output matches the research pipeline in
@@ -145,4 +240,5 @@ Canon's ink tables were measured from what Canon's Windows driver sends for a
 
 ## Licence
 
-GPL-2.0-or-later, like Gutenprint and CUPS's own filters.
+GPL-2.0-or-later, like Gutenprint and CUPS's own filters: free to use, change and
+share. The full text is in `LICENSE`.

@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run the Canon PIXMA PRO-10's maintenance through CUPS (the open driver's
+# commandtopro10 filter), as Canon's driver does from its Maintenance tab.
+#
+#   pro10-maintenance nozzle-check [QUEUE]   print the nozzle check pattern
+#                                            (load plain Letter or A4 in the rear tray)
+#   pro10-maintenance clean [QUEUE]          clean the print head, every ink
+#   pro10-maintenance deep-clean [QUEUE]     deep cleaning: more ink; for when a
+#                                            nozzle check still shows gaps after cleaning
+#
+# QUEUE: a printer set up with this driver; if left out, the first one found.
+# Desktop printer settings offer the nozzle check and cleaning too ("Print
+# Self-Test Page", "Clean Print Heads").
+set -eu
+usage() { sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+case ${1:-} in
+  nozzle-check) cmd=PrintSelfTestPage what="nozzle check" ;;
+  clean) cmd="Clean all" what="print head cleaning" ;;
+  deep-clean) cmd="Clean deep" what="deep cleaning" ;;
+  -h|--help) usage ;;
+  *) usage 1 ;;
+esac
+queue=${2:-}
+if [ -z "$queue" ]; then
+  for q in $(LC_ALL=C lpstat -v 2>/dev/null | awk '{print $3}' | tr -d ':'); do
+    if lpoptions -p "$q" 2>/dev/null | grep -q "printer-make-and-model='Canon PIXMA PRO-10, open driver"; then
+      queue=$q; break
+    fi
+  done
+  [ -n "$queue" ] || { echo "No printer set up with the open PRO-10 driver" >&2; exit 1; }
+fi
+printf '#CUPS-COMMAND\n%s\n' "$cmd" |
+  lp -d "$queue" -t "PRO-10 $what" -o document-format=application/vnd.cups-command >/dev/null
+echo "Sent $what to $queue."

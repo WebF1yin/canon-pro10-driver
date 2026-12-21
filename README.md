@@ -4,18 +4,24 @@ An open-source effort to support the Canon PIXMA PRO-10 photo printer on Linux
 at full quality: all ten inks, Canon media, borderless, up to 13×19″.
 
 **To print, see [driver/](driver/README.md)**: a CUPS driver (filter + PPD +
-`install.sh`) that prints every paper size Canon's driver offers, borderless
-where Canon allows it, with Canon's ink separation for 13 of Canon's papers
-(photo, matte, fine art, canvas, plain), Standard and High quality, and "Hawk's
-Tune" (lighter, less ink).
+`install.sh`) that prints every paper size Canon's driver offers, custom sizes
+and borderless where Canon allows it. It does all of Canon's papers except
+printable discs, each with Canon's ink separation: photo, matte, fine art,
+canvas, plain and Hagaki. It has Fast (plain paper), Standard and High quality,
+Grayscale, nozzle check and head cleaning, and "Hawk's Tune" (lighter, less ink).
 
 The rest of this repository is the research behind it: protocol notes, captures
 of Canon's Windows driver, the Python reference pipeline (`tools/pro10re`) and
-the colour work (`replays/LOG.md`). The long-term home for the driver is
-[Gutenprint](https://gimp-print.sourceforge.io/).
+the colour work (`replays/LOG.md`).
 
-**Status:** the driver prints from any program through CUPS, bordered and
-borderless 4×6. Every paper size, 13 of Canon's 22 media types. Next: the rest of batch 02. See [docs/PLAN.md](docs/PLAN.md).
+**Status:** driver 0.5 prints from any program through CUPS. Some of it is
+extrapolated from the captures rather than captured itself; the driver README's
+"Extrapolated" section lists what. Not yet: printable discs, Black and White Photo
+Print. See [docs/PLAN.md](docs/PLAN.md).
+
+**Licence:** GPL-2.0-or-later ([LICENSE](LICENSE)). The driver is written from
+scratch from what Canon's driver sends; it contains no Canon code or data blocks.
+See [docs/PROVENANCE.md](docs/PROVENANCE.md).
 
 The PRO-10 already prints from Linux via driverless IPP (AirPrint), but only at
 600 dpi sRGB with a few media types. This project aims at the quality of

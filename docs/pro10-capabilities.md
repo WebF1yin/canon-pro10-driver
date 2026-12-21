@@ -24,8 +24,14 @@ firmware 1.110) is quoted as **IPP**.
   (batch 02 part A), and 14x17 has been fed from the rear tray in practice. The Linux
   driver does what Canon's driver does.
 
-**Driver now:** 4x6, 4x6 borderless, Letter, all from the rear tray. **Needs:** every other
-size, the manual feed slot, custom sizes, discs. All of it is in capture batch 02.
+**Driver now (0.5):** every size Canon's driver offers, with Canon's page setup, from the
+rear tray (14x17 included); the manual feed slot for the papers Canon feeds from there
+(Museum Etching, Canvas, and, extrapolated, Premium Matte and Premium Fine Art Smooth and
+Rough). **Custom sizes** from 3.5 x 5 in to 14 x 26.61 in (PPD `*CustomPageSize`,
+252-1008 x 360-1916 pt), both trays' range combined. **Extrapolated:** a custom size is
+sent with ESC (P size code 0x00, as Gutenprint sends custom sizes to Canon printers, the
+standard margins (Art 30 margins on art paper) and never borderless; not captured from
+Canon's driver. **Needs:** discs.
 
 ## Margins
 
@@ -57,9 +63,12 @@ Letter up), not Canon's.
   (3.5% on 4x6, 1% on 14x17); none at the slider's minimum, 2.8 mm at its maximum.
   The edges can smudge or print slightly worse at the top and bottom on some papers.
 
-**Driver now (0.3):** all 12 of these borderless, each with the page setup Canon sends
+**Driver now (0.5):** all 12 of these borderless, each with the page setup Canon sends
 (ink 66 / 67 / 47 / 119 at 1/600 in past left / right / top / bottom; R33 printed on 4x6
-with no white edges), and Canon's default enlargement. **Needs:** the slider.
+with no white edges), and Canon's default enlargement. On the media above, and
+**extrapolated** on Pro Platinum N, Crystal Grade and Other Glossy ("?" in the table
+below: photo papers, so likely borderless in Canon's driver too; not captured).
+**Needs:** the slider.
 
 ## Media types (driver names)
 
@@ -99,15 +108,24 @@ At Standard quality the photo papers other than Pro Platinum print at 600 dpi wi
 4-bit inks and the Chroma Optimizer in the packed `24 00 06` code (decoded: see
 [protocol/README.md](protocol/README.md)).
 
-**Driver now (0.4):** 13 of Canon's media types, each with the setup bytes Canon
-sends for it (ESC (c, (l, (P, (t, the manual feed ESC (r `69`) and Canon's ink
-amounts from its part G colour cube (`data/canon_<paper>_cube9.npz`): Plain, Plus
-Glossy II (Standard and High), Pro Platinum N, Pro Platinum (Standard and High), Pro
-Luster, Plus Semi-gloss, Matte, both Other Glossy, Museum Etching, Other Fine Art 1
-and 2, Canvas; plus "Hawk's Tune (lighter, less ink)" (Pro Platinum mode, lighter, less
-ink). Papers that share a raster in Canon's driver share a table. **Not yet:** Crystal
-Grade, Premium Matte and both Premium Fine Art (they need Canon's ESC (U block),
-Hagaki, discs, Fast.
+**Driver now (0.5):** every media type but discs, plus "Hawk's Tune (lighter, less
+ink)" (Pro Platinum mode, lighter, less ink).
+
+- **As captured** (Canon's setup bytes: ESC (c, (l, (P, (t, the manual feed ESC (r
+  `69`; Canon's ink amounts from its part G colour cube, `data/canon_<paper>_cube9.npz`):
+  Plain, Plus Glossy II (Standard and High), Pro Platinum N, Pro Platinum (Standard and
+  High), Pro Luster, Plus Semi-gloss, Matte, both Other Glossy, Museum Etching, Other
+  Fine Art 1 and 2, Canvas. Papers that share a raster in Canon's driver share a table.
+- **Extrapolated** (marked "X" in `rastertopro10.c`):
+  - Crystal Grade, Premium Matte, Premium Fine Art Smooth and Rough. Canon sends each
+    an ESC (U block, which this driver doesn't copy (decision of 2026-12-21). Crystal
+    Grade prints in Pro Platinum N's setup at High: Canon sends it Pro Platinum N's
+    raster, at High. The other three print in Museum Etching's setup at High (Art 30,
+    manual feed), with their own colour cubes (Rough uses Smooth's) moved from 1200 to
+    600 dpi.
+  - Hagaki A, Ink Jet Hagaki, Hagaki: Canon's setup bytes (captured), with plain
+    paper's colour table (Hagaki, Hagaki A: the same mode) or Matte's (Ink Jet Hagaki:
+    the same mode and black). No colour cube was captured on them.
 
 ## Inks and status
 
@@ -123,8 +141,26 @@ Hagaki, discs, Fast.
 - Driver: Print Quality High / Standard (per media), *Black and White Photo Print* (grey
   inks only), Grayscale, colour adjustment (done before separation, not in the job).
   IPP: `print-quality-supported` normal, high.
-- Captured: Standard, and High on 4x6 Pro Platinum. **Needs:** B&W photo, other quality
-  levels (batch 02 part F).
+- Captured: Standard on every paper; High on Plain, Plus Glossy II and Pro Platinum, and on
+  the papers Canon prints only at High; Fast and Grayscale on plain paper
+  (`fine_ramps__plain__fast__letter`, `fine_ramps__plain__std-gray__letter`).
+- **Driver now (0.5):**
+  - Fast, Standard, High (`cupsPrintQuality` Draft / Normal / High; IPP `print-quality`
+    3 / 4 / 5).
+  - **Fast**: plain paper only, as in Canon's driver. Canon's setup: ESC (c quality
+    01, four inks CMYK at 1 bit, ESC (t `80 00 01` + `01 00 02` per ink. The ink
+    amounts are **extrapolated**: Canon's Fast ramps fitted as a non-negative mix of its
+    Standard ramps (rms 3 %), applied to the Standard plain-paper cube
+    (`tools/plain_modes.py`, `data/plain_fast_cube9.npz`).
+  - **High**: on Pro Platinum N, Luster, Semi-gloss, Matte and Museum Etching it is
+    **extrapolated**: the Standard setup with quality byte 03, as Canon's High on Pro
+    Platinum and plain paper changes only that byte.
+  - **Grayscale** (`ColorModel=Gray`, IPP `print-color-mode=monochrome`): ESC (c
+    byte 1 is 0x32 instead of 0x30, as captured. Gray = 0.299 R + 0.587 G + 0.114 B (BT.601,
+    within 1-2 levels of Canon's). On plain paper, Canon's own gray ink mix (composite C
+    M Y K c m R H) from its grayscale ramp (`data/canon_plain_gray_ramp.npz`). On the
+    other papers, **extrapolated**: the paper's colour table at R = G = B.
+- **Needs:** Black and White Photo Print (grey inks only), the Custom quality slider.
 
 ## Maintenance
 
@@ -134,10 +170,21 @@ Hagaki, discs, Fast.
   group 2, MBK/C/R/CO is group 3), Print Head Alignment, Bottom Plate Cleaning, Custom
   Settings (paper abrasion, ink drying wait time), quiet mode.
 - Gutenprint's `commandtocanon` sends BJL `@Cleaning=1ALL`, `@Cleaning=1K`,
-  `@TestPrint=NozzleCheck`, `@TestPrint=Auto`. Linux printer settings show these as
+  `@TestPrint=NozzleCheck`, `@TestPrint=Auto`, in one BJL block with no IVEC wrapper.
+  Canon's GPL Linux driver (cnijfilter `util_cmd.h`) has the same commands and
+  `@Cleaning=2ALL` (deep cleaning). Linux printer settings show these as
   *Clean print heads* / *Print test page* through `*cupsCommands` in the PPD.
-  **Needs:** the PRO-10's own commands (batch 02 part F), then a command filter and
-  `*cupsCommands` in our PPD.
+- A PRO-1 nozzle check from Canon's Windows driver, posted on Canon's community forum:
+  the IVEC job wrapper, then BJL blocks `ControlMode=Driver` / `$JobType=Mnt`,
+  `ControlMode=Common` / `SetTime=…` (and `SetSilent=OFF`), then the command.
+- **Driver now (0.5):** `commandtopro10` (CUPS command filter) and `*cupsCommands:
+  "Clean PrintSelfTestPage"`: *Clean* → `@Cleaning=1ALL`, `Clean deep` →
+  `@Cleaning=2ALL`, *PrintSelfTestPage* → `@TestPrint=NozzleCheck`, framed like the
+  PRO-1 trace (without `SetSilent`). `pro10-maintenance nozzle-check | clean |
+  deep-clean` sends them from a terminal. **Extrapolated**: not captured from Canon's
+  PRO-10 driver, not yet run on the printer. If the printer ignores it, Gutenprint's
+  bare BJL block is the next thing to try. **Needs:** head alignment, bottom plate
+  cleaning, quiet mode, per-group cleaning.
 
 ## Connections
 
@@ -160,6 +207,10 @@ and `image/urf` (600 dpi). The driverless queue CUPS builds from that offers 12 
   [Cleaning the print head from the printer (PRO-10)](https://support.usa.canon.com/kb/index?page=content&id=ART151241)
 - Canon Singapore [PRO-10 specification](https://sg.canon/en/business/pixma-pro-10/specification) (borderless sizes)
 - Red River Paper [PRO-10 review](https://www.redrivercatalog.com/infocenter/canon-pro-10-review-introduction-first-look-getting-started.html) (custom-size width limit, art margins, disc tray)
+- Canon HK [PRO-10 specification](https://hk.canon/en/business/pixma-pro-10/specification?subCategory=) (custom size range per tray)
+- Canon Community: [PRO-10 custom sizes, max size](https://community.usa.canon.com/t5/Professional-Photo-Printers/Pixma-Pro-10-Custom-Sizes-Max-Size/td-p/264110),
+  [Scheduled print head cleaning](https://community.usa.canon.com/t5/Professional-Photo-Printers/Scheduled-print-head-cleaning/m-p/268776) (PRO-1 maintenance job trace)
+- Canon's GPL Linux driver source, mirrored: [cnijfilter `util_cmd.h`](https://github.com/matthiasbock/canon-pixma-printer-driver/blob/master/maintenance/src/util_cmd.h) (maintenance commands)
 - [DPReview PRO-10 review](https://www.dpreview.com/articles/1948160865/canon-pixma-pro-10-printer-review/),
   [Shutterbug](https://www.shutterbug.com/content/canon-pixma-pro-10-13x19%E2%80%9D-pigment-ink-printer)
 - PRO-10 vs PRO-10S: [Printer Knowledge forum](https://www.printerknowledge.com/threads/canon-us-pro-10-and-eu-pro-10s-same-printer.14206/),

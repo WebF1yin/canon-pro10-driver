@@ -13,6 +13,12 @@ Writes driver/src/pro10-tables.h and data/hawks_tune_grid33.npz:
   looks the grid up first, then Canon's table: color.separate(grid=load_grid())
   does the same, and is the reference the filter is tested against.
 - The blue-noise threshold tile as ranks: threshold = (rank + 0.5) / 16384.
+- Extrapolated, not Canon's own setup: Premium Matte and Premium Fine Art Smooth print
+  in Museum Etching's 600 dpi mode (Canon sends them a data block of its own, which this
+  driver doesn't copy), so their 1200 dpi tables are baked at 600 dpi (a 600 dpi level
+  holds 4 drops); Fast on plain paper (data/plain_fast_cube9.npz, tools/plain_modes.py)
+  is in dot coverage. Canon's plain-paper Grayscale ramp (data/canon_plain_gray_ramp.npz)
+  is baked as a 1D table.
 
 Usage: uv run tools/bake_driver_tables.py
 """
@@ -28,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pro10re import color  # noqa: E402
 
 ROOT = color.ROOT
-# name in the C filter, Canon table, what uses it
+# name in the C filter, Canon table, what uses it[, the dpi it prints at, if not the table's]
 PAPERS = [
     ("proplat", "canon_proplat_std_4x6.npz", "Photo Paper Pro Platinum (and Hawk's Tune)"),
     ("proplatn", "canon_proplatn_std_cube9.npz", "Photo Paper Pro Platinum N"),
@@ -40,7 +46,14 @@ PAPERS = [
     ("museumetching", "canon_museumetching_std_cube9.npz", 'Fine Art "Museum Etching", Other Fine Art Paper 1'),
     ("canvas", "canon_canvas_high_cube9.npz", "Canvas, Other Fine Art Paper 2"),
     ("plain", "canon_plain_std_cube9.npz", "Plain Paper"),
+    ("premiummatte", "canon_premiummatte_high_cube9.npz",
+     "Photo Paper Pro Premium Matte, in Museum Etching's mode (extrapolated)", 600),
+    ("fasmooth", "canon_fasmooth_high_cube9.npz",
+     "Premium Fine Art Smooth and Rough, in Museum Etching's mode (extrapolated)", 600),
+    ("plain_fast", "plain_fast_cube9.npz", "Plain Paper, Fast: 1-bit C, M, Y, K coverage (derived)"),
 ]
+TOP_600 = 9            # highest 4-bit level for a table moved to 600 dpi (Canon's Museum Etching K)
+GRAY = [("plain", "canon_plain_gray_ramp.npz", "Plain Paper, Grayscale")]
 INKS = "CMYKcmRkHPQ"
 OLD_DPI = {"canon_proplat_std_4x6.npz": 1200, "canon_glossy2_std_4x6.npz": 600}   # no dpi stored
 HEADER = ROOT / "driver/src/pro10-tables.h"
@@ -89,7 +102,7 @@ def main() -> int:
     np.savez_compressed(color.HAWKS_TUNE_GRID, levels=lv, q=q)
 
     tabs = {}
-    for name, file, use in PAPERS:
+    for name, file, use, *out_dpi in PAPERS:
         path = ROOT / "data" / file
         d = np.load(path)
         levels, chans, amount, black = color.load_lut(path)
@@ -97,7 +110,13 @@ def main() -> int:
             black = amount[0, 0, 0]
         dpi = int(d["dpi"]) if "dpi" in d else OLD_DPI[file]
         units = (1200 / dpi) ** 2               # drops per dot level; x 4 is exact in float32
-        if "top" in d:
+        if out_dpi:                             # printed at another resolution
+            dpi, units = out_dpi[0], (1200 / out_dpi[0]) ** 2
+            top = {c: TOP_600 for c in chans}
+        elif "unit" in d:                       # already in dot levels (Fast: coverage)
+            units = float(d["unit"])
+            top = dict(zip(chans, d["top"].tolist()))
+        elif "top" in d:
             top = dict(zip(chans, d["top"].tolist()))
         else:                                   # the format's usual top
             top = {c: 2 if dpi == 1200 else 4 if c == "P" else 8 for c in chans}
@@ -107,9 +126,21 @@ def main() -> int:
             full[..., INKS.index(c)] = amount[..., j] * units
             fblack[INKS.index(c)] = black[j] * units
         tops = [top.get(c, 0) for c in INKS]
+        if out_dpi:                             # Fine Art Smooth's black: 10.8 levels -> 9
+            full, fblack = np.minimum(full, TOP_600), np.minimum(fblack, TOP_600)
         assert all(full[..., i].max() <= t and fblack[i] <= t for i, t in enumerate(tops)), name
         assert np.array_equal(levels, tabs[next(iter(tabs))][0]) if tabs else True
         tabs[name] = (levels, full, fblack, tops, file, use, dpi)
+    grays = {}
+    for name, file, use in GRAY:
+        d = np.load(ROOT / "data" / file)
+        chans = [str(c) for c in d["channels"]]
+        g = np.zeros((len(d["levels"]), len(INKS)), np.float32)
+        for j, c in enumerate(chans):
+            g[:, INKS.index(c)] = d["amount"][:, j]
+        assert np.allclose(d["levels"], np.linspace(0, 255, len(d["levels"]))), file
+        assert all(g[:, i].max() <= t for i, t in enumerate(tabs[name][3])), file
+        grays[name] = (g, file, use, int(d["dpi"]))
     noise = color.noise_tile().astype(np.float64)
     ranks = np.round(noise * 16384 - 0.5).astype(np.int64)
     assert np.array_equal(((ranks + 0.5) / 16384).astype(np.float32), color.noise_tile())
@@ -122,6 +153,7 @@ def main() -> int:
         "#define PRO10_LUT_INKS 11  /* inks per entry, in PRO10_LUT_CHANNELS order */",
         f'#define PRO10_LUT_CHANNELS "{INKS}"',
         f"#define PRO10_HAWK_N {N}",
+        f"#define PRO10_GRAY_N {len(next(iter(grays.values()))[0])}  /* grey values 0..255, evenly spaced */",
         "",
         "static const float pro10_lut_levels[PRO10_LUT_N] = {" + c_floats(tabs["proplat"][0]) + "};",
     ]
@@ -133,6 +165,10 @@ def main() -> int:
                 " * PRO10_LUT_INKS] = {", c_floats(amount), "};",
                 f"static const float pro10_black_{name}[PRO10_LUT_INKS] = {{{c_floats(black)}}};",
                 f"static const unsigned char pro10_top_{name}[PRO10_LUT_INKS] = {{{c_ints(tops)}}};"]
+    for name, (g, file, use, dpi) in grays.items():
+        src += ["", f"/* {use} ({file}): ink amounts in dot levels at {dpi} dpi per grey value, "
+                "[grey][ink]. */",
+                f"static const float pro10_gray_{name}[PRO10_GRAY_N * PRO10_LUT_INKS] = {{", c_floats(g), "};"]
     src += ["",
             "/* Hawk's Tune: sRGB -> sRGB on a PRO10_HAWK_N^3 grid ([r][g][b][3]), x 256. */",
             "static const unsigned short pro10_hawk_grid[PRO10_HAWK_N * PRO10_HAWK_N"

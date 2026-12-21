@@ -2,8 +2,10 @@
 
 **Goal:** photo-quality printing on the PRO-10 from any Linux distribution, using
 all ten inks, Canon's media types, borderless printing, the manual feed and paper
-up to 13×19″, with no proprietary software. The finished driver lands in
-**Gutenprint**, which ships in every distribution.
+up to 13×19″, with no proprietary software. The driver is a standalone CUPS
+driver in C (`driver/`), released on GitHub as source with `install.sh`, under
+GPL-2.0-or-later. No packages. Gutenprint is not the destination for now: the
+code is written so that its maintainers could take it later with little work.
 
 **Method**, in two stages:
 
@@ -21,7 +23,7 @@ See [PROVENANCE.md](PROVENANCE.md) for how each source may flow into published c
 
 ## Starting point (2026-12-20)
 
-**The printer** (firmware 1.110, `10.0.0.82`, mDNS `37A942000000.local`):
+**The printer** (firmware 1.110, on the local network):
 
 - Open ports: 80 (web UI), 515 (LPD), 631 (IPP).
 - Device ID languages: `BJL, BJRaster3, BSCCe, NCCe, IVEC, IVECPLI, URF`.
@@ -187,15 +189,20 @@ Starts once M4 works, so findings can be tested in a working driver right away.
 - Later, if you buy a spectrophotometer (a used i1Studio or ColorMunki is the
   budget option): ArgyllCMS profiles per paper, shipped as generic ICC profiles.
 
-### Phase 9: Publish → **M7: upstream**
+### Phase 9: Publish → **M7: public GitHub release**
 
-- Patch series to Gutenprint (`git format-patch`, mailing list review), with an
-  honest note on which facts came from decompilation ([D] markers).
+- Driver 0.5 (2026-12-21): all of Canon's papers but discs, Fast, Grayscale,
+  custom sizes, nozzle check and cleaning. The parts not captured from Canon's
+  driver are extrapolated, flagged in `driver/README.md` ("Extrapolated") and
+  `docs/pro10-capabilities.md`.
+- **[you]** Day-to-day use of 0.5; fix what turns up, fill the gaps that matter.
+- Before the repo goes public: check it for personal details and LAN addresses
+  (including git history), decide on the raw captures (open question below).
 - **Nothing goes to Gutenprint or any public repo without your explicit go-ahead.**
   Until then the work lives in the private GitHub repo.
-- While review runs: publish this repo (tools, protocol docs, captures) and an
-  AUR package `gutenprint-pro10-git` for early testers.
-- Ask PRO-10S / PRO-100 / PRO-1 owners to contribute captures with our tools.
+- Later, maybe: offer the driver to Gutenprint, with an honest note on which facts
+  came from decompilation ([D] markers). Ask PRO-10S / PRO-100 / PRO-1 owners to
+  contribute captures with our tools.
 
 ---
 
@@ -209,7 +216,7 @@ Starts once M4 works, so findings can be tested in a working driver right away.
 | Chroma Optimizer logic is proprietary | Start with simple, measurable rules (full coverage, or coverage-based) and compare gloss visually against Canon prints. |
 | Ink cost | Most phases need no printing. Use small patches and plain paper for geometry. Expect roughly 40–80 sheets, mostly 4×6. |
 | Slow upstream review | Keep the patch series rebased here and ship the AUR package meanwhile. |
-| Malformed jobs | Only send commands seen in Canon captures. No fuzzing, no unknown maintenance commands. |
+| Malformed jobs | Only send commands seen in Canon captures. No fuzzing. Maintenance sends only Canon's own documented BJL commands (cleaning, deep cleaning, nozzle check: Canon's GPL Linux driver, Gutenprint). |
 | Decompiled code or Canon data ends up in published code | Rules in PROVENANCE: describe, then reimplement; never paste decompiled code; don't redistribute Canon's profiles or tables verbatim; `re/` stays local. |
 
 ## Decisions
@@ -222,10 +229,14 @@ Starts once M4 works, so findings can be tested in a working driver right away.
 | 2026-12-20 | No measurement hardware for now. Color work starts from Canon's own output. |
 | 2026-12-20 | Reverse engineering Canon's driver is allowed, including AI-assisted decompilation, preferably after a base driver works (Phase 7). TurboPrint stays excluded. |
 | 2026-12-20 | Code lives in a private GitHub repo. Never push to a public repo or to Gutenprint without explicit permission. |
+| 2026-12-20 | Release: a standalone C CUPS filter + PPD + `install.sh` on GitHub, no packages. |
+| 2026-12-21 | No Gutenprint submission for now. The GitHub repo may go public once the gaps are filled further, with explicit permission at that time. |
+| 2026-12-21 | Licence: GPL-2.0-or-later (`LICENSE`). |
+| 2026-12-21 | Canon's ESC (U data blocks are not copied. Papers that need them print in the setup of the paper Canon gives the same raster. |
+| 2026-12-21 | No VM captures for a while: fill gaps by extrapolating from the captures, flagged as such in the docs. |
 
 ## Open questions
 
-- License for this repo's tools when published (GPL-2.0-or-later would match Gutenprint).
 - Whether to publish raw captures (size, and whether Canon would object), or only derived notes.
 - Which Canon driver version to treat as the reference (latest, recorded in every capture).
 - How Gutenprint's maintainers view facts learned from decompilation: ask before submitting.

@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Install the open Canon PIXMA PRO-10 driver for CUPS: builds the filter
-# (rastertopro10) and installs it with its PPD. Printers already set up with
+# Install the open Canon PIXMA PRO-10 driver for CUPS: builds the filters
+# (rastertopro10 for printing, commandtopro10 for maintenance) and installs them
+# with the PPD and the pro10-maintenance command. Printers already set up with
 # this driver get this version (keeping their settings). Optionally adds a
 # print queue.
 #
@@ -19,7 +20,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 queue= uri= media=PhotoProPlat find=
 
-usage() { sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case $1 in
     --queue) queue=${2:?--queue needs a name}; shift 2 ;;
@@ -32,8 +33,10 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; usage 1 ;;
   esac
 done
-medias="Plain PhotoPlusGloss2 PhotoProPlatN PhotoProPlat PhotoProLuster PhotoProSemiGloss PhotopaperMatte
-  OtherGlossyWide OtherGlossy FineArtMuseumEtching FineArtOther1 FineArtOther2 Canvas HawksTune"
+medias="Plain PhotoPlusGloss2 PhotoProPlatN PhotoProPlat PhotoProCrystalGrade PhotoProLuster
+  PhotoProSemiGloss PhotopaperMatte OtherGlossyWide OtherGlossy FineArtMuseumEtching PhotoProPremiumMatte
+  FineArtPremiumSmooth FineArtPremiumRough FineArtOther1 FineArtOther2 Canvas HagakiA InkJetHagaki Hagaki
+  HawksTune"
 case " $(echo $medias) " in *" $media "*) ;;
   *) echo "--media must be one of: $medias" >&2; exit 1 ;; esac
 
@@ -66,9 +69,10 @@ EOF
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-echo "Building rastertopro10 ..."
+echo "Building rastertopro10 and commandtopro10 ..."
 "$cc" -O2 -std=gnu99 -ffp-contract=off $(cups-config --cflags 2>/dev/null) \
   -o "$tmp/rastertopro10" "$here/src/rastertopro10.c" $(cups-config --libs 2>/dev/null || echo -lcups)
+"$cc" -O2 -std=gnu99 -o "$tmp/commandtopro10" "$here/src/commandtopro10.c"
 
 # --- install ---------------------------------------------------------------
 serverbin=$(cups-config --serverbin 2>/dev/null || true)
@@ -79,9 +83,12 @@ fi
 ppddir=/usr/share/ppd/canon-pro10
 install -d -m 0755 "$ppddir"
 install -m 0755 "$tmp/rastertopro10" "$serverbin/filter/rastertopro10"
+install -m 0755 "$tmp/commandtopro10" "$serverbin/filter/commandtopro10"
 install -m 0644 "$here/ppd/canon-pro10.ppd" "$ppddir/canon-pro10.ppd"
-echo "Installed $serverbin/filter/rastertopro10"
+install -D -m 0755 "$here/pro10-maintenance" /usr/local/bin/pro10-maintenance
+echo "Installed $serverbin/filter/rastertopro10, $serverbin/filter/commandtopro10"
 echo "Installed $ppddir/canon-pro10.ppd"
+echo "Installed /usr/local/bin/pro10-maintenance (print head cleaning, nozzle check)"
 
 # --- printers already set up with this driver --------------------------------
 # Each printer has its own copy of the PPD. Replace it by the driver's model name,

@@ -157,6 +157,10 @@ size codes and 708–710 (30 mm) at the top and bottom. Borderless overspill is
 Borderless sizes in Canon's driver: Letter, A4, A3, A3+, 4x6, 5x7, 8x10, 10x12, 14x17,
 L, 2L, Hagaki.
 
+**Custom sizes: not captured.** Gutenprint's Canon driver sends size code `00` for a
+custom size [G]; driver 0.5 does the same, with the page's own dimensions in `ESC (p`
+and the standard margins (extrapolated, untested on paper).
+
 **Borderless enlargement** is the driver's, not the printer's: the job only says where
 ink may go. At the default *Amount of Extension* Canon enlarges the page about the
 paper's centre by one factor both ways, so that the picture is 42/600 in wider than
@@ -330,6 +334,18 @@ blocks print the same as Canon's `ESC (N … F`, and so does a raster re-encoded
 `pro10re.writer`. IPP reports a job `completed` once its data is received, while the
 sheet is still printing; a job sent then meets `spool-area-full-report` and a slow
 upload. See `replays/LOG.md`.
+
+## Maintenance jobs (not captured)
+
+Canon's maintenance commands are BJL lines: `@Cleaning=1ALL` (cleaning),
+`@Cleaning=2ALL` (deep cleaning), `@TestPrint=NozzleCheck` (Canon's GPL cnijfilter
+`util_cmd.h`; Gutenprint's `commandtocanon` [G]). Gutenprint sends them in one
+`BJLSTART` … `BJLEND` block. A PRO-1 nozzle check from Canon's Windows driver, posted
+on Canon's community forum, wraps them like a print job: IVEC `StartJob` / `ModeShift`,
+a BJL block `ControlMode=Driver` + `$JobType=Mnt`, one `ControlMode=Common` +
+`SetTime=` (+ `SetSilent=OFF`), one with the command, then `EndJob`, with no page and no
+`ESC @`. `commandtopro10` sends that framing (without `SetSilent`). Not yet run on the
+PRO-10.
 
 ## Job structure [G]
 

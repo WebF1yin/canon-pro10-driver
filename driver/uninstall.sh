@@ -9,8 +9,11 @@ queue=
 [ -n "$queue" ] && lpadmin -x "$queue" && echo "Deleted queue $queue"
 serverbin=$(cups-config --serverbin 2>/dev/null || true)
 for d in "$serverbin" /usr/lib/cups /usr/libexec/cups; do
-  [ -n "$d" ] && [ -f "$d/filter/rastertopro10" ] && rm -f "$d/filter/rastertopro10" && echo "Removed $d/filter/rastertopro10"
+  for f in rastertopro10 commandtopro10; do
+    [ -n "$d" ] && [ -f "$d/filter/$f" ] && rm -f "$d/filter/$f" && echo "Removed $d/filter/$f"
+  done
 done
+[ -f /usr/local/bin/pro10-maintenance ] && rm -f /usr/local/bin/pro10-maintenance && echo "Removed /usr/local/bin/pro10-maintenance"
 rm -rf /usr/share/ppd/canon-pro10 && echo "Removed /usr/share/ppd/canon-pro10"
 for q in $(LC_ALL=C lpstat -v 2>/dev/null | awk '{print $3}' | tr -d ':'); do
   if lpoptions -p "$q" 2>/dev/null | grep -q "printer-make-and-model='Canon PIXMA PRO-10, open driver"; then

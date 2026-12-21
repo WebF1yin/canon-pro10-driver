@@ -312,7 +312,8 @@ def test_unknown_media_type_warns(filt):
 
 
 def test_unsupported_size_fails(filt):
-    img = np.full((1667, 1667, 3), 255, np.uint8)
-    p = subprocess.run([str(filt), "1", "u", "t", "1", ""], input=cupsraster.raster([(img, (400, 400))]),
+    """Below Canon's smallest custom size (89 x 127 mm)."""
+    img = np.full((833, 833, 3), 255, np.uint8)
+    p = subprocess.run([str(filt), "1", "u", "t", "1", ""], input=cupsraster.raster([(img, (200, 200))]),
                        capture_output=True)
-    assert p.returncode != 0 and b"not supported" in p.stderr
+    assert p.returncode != 0 and b"not supported" in p.stderr and b"custom sizes" in p.stderr

@@ -93,7 +93,10 @@ PAPERS = [("Plain", "plain", "std", "letter"),
           ("FineArtMuseumEtching", "museumetching", "std", "letter-art30"),
           ("FineArtOther1", "otherfineart1", "high", "letter-art30"),
           ("FineArtOther2", "otherfineart2", "high", "letter-art30"),
-          ("Canvas", "canvas", "high", "letter-art30")]
+          ("Canvas", "canvas", "high", "letter-art30"),
+          ("HagakiA", "hagakia", "std", "hagaki"),
+          ("InkJetHagaki", "inkjethagaki", "std", "hagaki"),
+          ("Hagaki", "hagaki", "std", "hagaki")]
 
 
 @pytest.mark.parametrize("media, slug, quality, stem", PAPERS, ids=[c[1] for c in PAPERS])
@@ -119,11 +122,12 @@ def test_high_setup_is_canons(filt, media, stem, path, option):  # noqa: F811
     assert filter_setup(filt, size[0], size, False, media, option) == canon_setup(stem, path=path)
 
 
-def test_high_not_captured_prints_standard(filt):  # noqa: F811
-    size = SIZE["letter"]
+def test_no_high_prints_standard(filt):  # noqa: F811
+    """Hagaki: Canon's driver offers no High on it."""
+    size = SIZE["hagaki"]
     err = []
-    got = filter_setup(filt, size[0], size, False, "PhotoProLuster", "cupsPrintQuality=High", err)
-    assert got == canon_setup("letter", "proluster")
+    got = filter_setup(filt, size[0], size, False, "Hagaki", "cupsPrintQuality=High", err)
+    assert got == canon_setup("hagaki", "hagaki")
     assert b"Standard quality only" in err[0]
 
 
@@ -142,9 +146,10 @@ def test_art_paper_needs_art30_size(filt, media):  # noqa: F811
     assert p.returncode != 0 and b"Art Paper Margin 30" in p.stderr and b"Letter.Art30" in p.stderr
 
 
-@pytest.mark.parametrize("media", ["PhotoProPlatN", "OtherGlossy", "Plain"])
+@pytest.mark.parametrize("media", ["Plain", "HagakiA", "InkJetHagaki"])
 def test_no_borderless_on_paper(filt, media):  # noqa: F811
-    """Borderless only where Canon's driver offers it and it is captured."""
+    """Borderless only where Canon's driver offers it (captured, or extrapolated:
+    test_modes.py)."""
     p = run_white(filt, "4x6", media)
     assert p.returncode == 0 and b"printing with borders" in p.stderr
     assert b"\x1b(p\x2e\x00\x00\x00" not in p.stdout          # ESC (p with the area: bordered
