@@ -408,3 +408,36 @@ chosen by eye.
 - Two ColorCheckers (0.45 in patches) on one portrait sheet, both through the refit
   Hawk's Tune curve. Top: colour correction at half strength; bottom: full.
 - Printed as job 56 (IPP, 2026-12-20).
+- Photo `photos/2026-12-20_W.jpg` (sheet beside the card; camera fit mean 4.2 dE00). The
+  user: "I can barely tell them apart. I think the full color correction is better,
+  especially for the teal ... The blues could maybe be a tad more saturated?"
+- Against the card: half mean dE00 3.75, **full 3.47** (T2 5.4, T 5.9: the best chart
+  yet). Grays at full: a* 0.0 / +1.3 / +1.2 / +1.2 at n8..n3.5 against the card's -1.7 / -0.5 /
+  +0.7 / +1.8 (the pink is gone; T2 read +3.6 to +4.0). Orange dE00 2.3. Left: blue dC
+  -8.2 and purplish blue -5.8, both 6-8 degrees short of purple (the hue-only table had
+  turned them away, pooled with blue flower and blue sky, which need the opposite);
+  yellow green dC -17.6 (near the cube's surface); cyan L* -10.9 (the camera misses the
+  card's own cyan by 9.8 dE00, so cyan is not trusted); bluish green L* -7.5.
+- W's chroma matched what T2's transfer predicted (purplish blue 0.86, yellow green
+  0.76 of the card), so the model holds across photos.
+
+## Refit with W (R31 inputs)
+
+- Tone: `tone_fit.py` with W's grays: needs 0.37 / 0.60 / 0.72 / 0.91 stop at n8..n3.5,
+  curve a = 0.02051, b = 0.0001031 (0.36 / 0.58 / 0.76 / 0.89, rms 0.084).
+  `color.HAWKS_TUNE` now carries that and the colour table at full strength.
+- Colour: `colour_fit.py` pools T, T2, W half and W full, works from what each was sent
+  (so W's applied correction is accounted for), and tabulates k and dh over hue x rel
+  (rel = chroma / the largest at that L* and hue; 11 steps) so deep and pale blues
+  separate. Smoothing is 20 degrees and 0.12 rel, and the knee is 0.85 (stored in the table).
+  W and its tables stay pinned (`hawks_tune_colour_r30.json`) and W regenerates
+  byte-identical.
+
+## R31 — W2: Hawk's Tune vs deeper blues
+
+- `replays/W2_colorchecker_blues.prn`, 22716267 bytes, sha256 `d4d8838818a4f2ce…`.
+- Top: Hawk's Tune as it would ship (curve above + `hawks_tune_colour_r31.json`, full).
+  Bottom: the same with `make_replays.blue_boost`, which gives deep blues (Lab hue near
+  290, rel above 0.45-0.6) x1.15 chroma and turns them 5 degrees toward purple; blue sky
+  and blue flower are untouched. Chroma sent for blue: W 73, top 83, bottom 98 (hue -67,
+  -64, -60); purplish blue: 62, 66, 71 (hue -75, -73, -70).

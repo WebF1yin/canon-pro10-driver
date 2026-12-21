@@ -59,6 +59,9 @@ SENT = {
     "2026-12-20_V-T2": {"ladder": [_exp(0.75), _lift(0.8 * A_PRINTED), _lift(A_PRINTED),
                                    _lift(1.2 * A_PRINTED)],
                         "P": [_lift(A_PRINTED)]},
+    # W: the refit curve (a d - b d^2) under the colour correction, which keeps L*
+    "2026-12-20_W": {"half": [lambda v: color.lift(np.array([v], float), 0.01945, 0.0000756)[0]],
+                     "full": [lambda v: color.lift(np.array([v], float), 0.01945, 0.0000756)[0]]},
 }
 
 

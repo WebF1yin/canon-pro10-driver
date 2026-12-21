@@ -280,8 +280,8 @@ def pair_planes(halves, title: str) -> dict[str, np.ndarray]:
 
 
 def w_halves():
-    table = color.load_colour(color.ROOT / "data/hawks_tune_colour.json")
-    tune = {k[5:]: v for k, v in color.HAWKS_TUNE.items() if k.startswith("lift_")}
+    table = color.load_colour(color.ROOT / "data/hawks_tune_colour_r30.json")   # as printed (R30)
+    tune = {"a": 0.01945, "b": 0.0000756}                  # the tone curve W was printed with
     def fn(strength):
         def f(v):
             flat = v.reshape(-1, 3)
@@ -290,6 +290,40 @@ def w_halves():
             return out[inv.ravel()].reshape(v.shape)
         return f
     return [(text, fn(s)) for s, text in W_STRENGTHS]
+
+
+# W2 (R31): Hawk's Tune as it would ship (refit curve + colour table, full strength)
+# against the same with deeper blues (the user: "the blues could maybe be a tad more
+# saturated"; W's photo: blue and purplish blue -8 and -6 chroma, hue 6-8 degrees
+# short of purple). Pinned: the curve and table W2 was printed with.
+W2_TUNE = {"a": 0.02051, "b": 0.0001031}
+W2_TABLE = color.ROOT / "data/hawks_tune_colour_r31.json"
+
+
+def blue_boost(table: dict, k_gain: float = 1.15, dh: float = 5.0, centre: float = 290.0,
+               width: float = 25.0, rel_lo: float = 0.45, rel_hi: float = 0.6) -> dict:
+    """A copy of a hue x rel colour table with deep blues (Lab hue near `centre`,
+    rel above rel_lo..rel_hi) given `k_gain` more chroma and turned `dh` degrees
+    toward purple; pale blues (blue sky, blue flower: rel < 0.45) untouched."""
+    t = {k: np.array(v, float) for k, v in table.items()}
+    wh = np.exp(-0.5 * (((t["hue"] - centre + 180) % 360 - 180) / width) ** 2)
+    x = np.clip((t["rel"] - rel_lo) / (rel_hi - rel_lo), 0, 1)
+    w = wh[:, None] * (x * x * (3 - 2 * x))[None, :]
+    t["k"] = t["k"] * k_gain ** w
+    t["dh"] = t["dh"] + dh * w
+    return t
+
+
+def w2_halves():
+    table = color.load_colour(W2_TABLE)
+    def fn(tab):
+        def f(v):
+            flat = v.reshape(-1, 3)
+            u, inv = np.unique(flat, axis=0, return_inverse=True)
+            out = color.colour_correct(color.lift(u, **W2_TUNE), tab, 1.0)
+            return out[inv.ravel()].reshape(v.shape)
+        return f
+    return [("Hawk's Tune", fn(table)), ("Hawk's Tune, deeper blues", fn(blue_boost(table)))]
 
 
 def main(argv: list[str]) -> int:
@@ -355,6 +389,11 @@ def main(argv: list[str]) -> int:
                                              "top half strength, bottom full")
             path, data = OUT / "W_colorchecker_colour.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
             check("W", data, planes)
+        elif t == "W2":
+            planes = pair_planes(w2_halves(), "W2  ColorChecker: Hawk's Tune (curve + colour, full); "
+                                              "below, the same with deeper blues")
+            path, data = OUT / "W2_colorchecker_blues.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("W2", data, planes)
         elif t == "U":
             planes = ladder_planes()
             path, data = OUT / "U_exposure_ladder.prn", writer.build_job(PRIMARIES.read_bytes(), planes)

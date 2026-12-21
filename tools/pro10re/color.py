@@ -32,9 +32,14 @@ NOISE = ROOT / "data/bluenoise128.npy"
 # lifts the shadows more and the light grays less: the "Hawk's Tune" profile.
 # First fit (T + U) a straight line, a = 0.0160 (printed as T2, V); with the V-T2
 # photo added the needs bend: 0.36/0.60/0.73/0.95 stop at n8..n3.5, fitted by
-# a*d - b*d^2 to 0.35/0.58/0.77/0.93 (weighted rms 0.081 stop, line 0.092).
+# a*d - b*d^2 to 0.35/0.58/0.77/0.93 (weighted rms 0.081 stop, line 0.092); W
+# printed with that (a 0.01945, b 0.0000756). With W: needs 0.37/0.60/0.72/0.91,
+# fit 0.36/0.58/0.76/0.89 (rms 0.084). Then the colour correction (colour_fit.py,
+# full strength: the user's pick on W).
 LIFT_L_FLOOR = 36.0   # ColorChecker neutral 3.5: the darkest gray the photos measure
-HAWKS_TUNE = {"lift_a": 0.01945, "lift_b": 0.0000756}   # tone_fit on photos T, U, V-T2
+HAWKS_TUNE_COLOUR = ROOT / "data/hawks_tune_colour.json"
+HAWKS_TUNE = {"lift_a": 0.02051, "lift_b": 0.0001031,     # tone_fit on photos T, U, V-T2, W
+              "colour": HAWKS_TUNE_COLOUR, "colour_strength": 1.0}
 # Profiles: keyword args for render(). Shipped names (user's choice, 2026-12-20):
 # "Hawk's Tune" for the lifted profile, for papers that print Canon's recipe dark.
 PROFILES = {"canon": {}, "hawks_tune": HAWKS_TUNE}
@@ -148,15 +153,32 @@ def max_chroma(L: np.ndarray, h: np.ndarray, step: float = 1.0, top: float = 200
 def load_colour(path: Path) -> dict:
     import json
     return {k: np.asarray(v, float) for k, v in json.loads(Path(path).read_text()).items()
-            if isinstance(v, list)}
+            if isinstance(v, (list, int, float))}
+
+
+def _lookup(table: dict, key: str, hd: np.ndarray, rel: np.ndarray) -> np.ndarray:
+    """table[key] over hue (degrees, periodic) or over hue x table["rel"] (linear)."""
+    hue, v = table["hue"], np.asarray(table[key], float)
+    hp = np.r_[hue - 360, hue, hue + 360]
+    if v.ndim == 1:
+        return np.interp(hd, hp, np.tile(v, 3))
+    cols = np.stack([np.interp(hd, hp, np.tile(v[:, j], 3)) for j in range(v.shape[1])], -1)
+    r = table["rel"]
+    j = np.clip(np.searchsorted(r, rel) - 1, 0, len(r) - 2)
+    t = np.clip((rel - r[j]) / (r[j + 1] - r[j]), 0, 1)
+    lo = np.take_along_axis(cols, j[..., None], -1)[..., 0]
+    hi = np.take_along_axis(cols, j[..., None] + 1, -1)[..., 0]
+    return lo + t * (hi - lo)
 
 
 def colour_correct(rgb: np.ndarray, table: dict, strength: float = 1.0,
                    knee: float = 0.8) -> np.ndarray:
     """sRGB 0-255 (..., 3) -> sRGB float: a profile's colour correction, after its tone curve.
 
-    In CIELab of the input: chroma times k(h)**strength, hue turned by
-    strength * dh(h) (k, dh tabulated over hue in `table`, from tools/colour_fit.py),
+    In CIELab of the input: chroma times k**strength, hue turned by strength * dh,
+    k and dh tabulated in `table` (tools/colour_fit.py) over hue, or over hue and
+    rel (chroma relative to the largest at that L and hue: blue and blue flower
+    share a hue but not a correction),
     then a*, b* shifted by strength * (da(L), db(L)) to balance the grays. Lightness
     is kept. Near the sRGB cube's surface the chroma gain rolls off: relative to
     the largest chroma at that L and the new hue, chroma follows the gain up to
@@ -166,18 +188,18 @@ def colour_correct(rgb: np.ndarray, table: dict, strength: float = 1.0,
     chroma) and the gray offset fades with saturation (by (1 - rel)**2), so the
     cube's surface, its corners (pure primaries) included, maps onto itself.
     """
+    if "knee" in table:
+        knee = float(table["knee"])
     rgb = np.asarray(rgb, np.float64)
     lab = linear_to_lab(srgb_to_linear(rgb))
     L = np.clip(lab[..., 0], 0, 100)
     C, h = np.hypot(lab[..., 1], lab[..., 2]), np.arctan2(lab[..., 2], lab[..., 1])
     hd = np.degrees(h) % 360
-    hue = table["hue"]
-    hp = np.r_[hue - 360, hue, hue + 360]
-    k = np.interp(hd, hp, np.tile(table["k"], 3)) ** strength
     cm = np.maximum(max_chroma(L, h), C)                # the input itself is inside
     rel = np.clip(C / np.maximum(cm, 1e-6), 0, 1)       # 1 on the cube's surface
+    k = _lookup(table, "k", hd, rel) ** strength
     fade = 1 - rel ** 4
-    h2 = h + fade * np.radians(strength * np.interp(hd, hp, np.tile(table["dh"], 3)))
+    h2 = h + fade * np.radians(strength * _lookup(table, "dh", hd, rel))
     cm2 = np.maximum(max_chroma(L, h2), np.maximum((1 - fade) * cm, 1e-6))
     q = k * C / cm2                      # asked-for chroma, relative to the surface
     top = k * cm / cm2                   # what the surface itself is asked for
@@ -277,15 +299,20 @@ def dither(amount: np.ndarray, ch: str, max_level: int = 2) -> np.ndarray:
 
 
 def separate(img: np.ndarray, lut=None, ev: float = 0.0,
-             lift_a: float = 0.0, lift_b: float = 0.0) -> dict[str, np.ndarray]:
+             lift_a: float = 0.0, lift_b: float = 0.0, colour=None,
+             colour_strength: float = 1.0) -> dict[str, np.ndarray]:
     """RGB image (H, W, 3) 0-255 -> {channel: amount (H, W) float32}.
-    ev: exposure() lift (tests T, U); lift_a, lift_b: lift() curve (Hawk's Tune)."""
+    ev: exposure() lift (tests T, U); lift_a, lift_b: lift() curve (Hawk's Tune);
+    colour: colour_correct() table (or its path) applied after the curve."""
     levels, chans, table, black = lut or load_lut()
     flat = img.reshape(-1, 3)
     uniq, inv = np.unique(flat, axis=0, return_inverse=True)
     rgb = exposure(uniq, ev)
     if lift_a:
         rgb = lift(rgb, lift_a, lift_b)
+    if colour is not None:
+        rgb = colour_correct(rgb, colour if isinstance(colour, dict) else load_colour(colour),
+                             colour_strength)
     u = tetra(rgb, levels, table)
     if black is not None:                  # Canon prints exact black as k only
         u[(uniq == 0).all(1)] = black
@@ -295,13 +322,15 @@ def separate(img: np.ndarray, lut=None, ev: float = 0.0,
 
 def render(img: np.ndarray, scale: int, offset: tuple[int, int], shape: tuple[int, int],
            max_levels: dict[str, int] | None = None, ev: float = 0.0,
-           lift_a: float = 0.0, lift_b: float = 0.0) -> dict[str, np.ndarray]:
+           lift_a: float = 0.0, lift_b: float = 0.0, colour=None,
+           colour_strength: float = 1.0) -> dict[str, np.ndarray]:
     """Separate an image, place it on the device grid and dither it.
 
     scale: device dots per image pixel; offset: (y, x) dots cut from the top-left
     (the printer's margins); shape: (height, width) of the planes.
     """
-    amounts = separate(img, ev=ev, lift_a=lift_a, lift_b=lift_b)
+    amounts = separate(img, ev=ev, lift_a=lift_a, lift_b=lift_b, colour=colour,
+                       colour_strength=colour_strength)
     planes = {}
     for ch, a in amounts.items():
         if not a.any():

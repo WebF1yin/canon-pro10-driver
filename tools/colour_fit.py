@@ -43,14 +43,27 @@ ROOT = Path(__file__).resolve().parent.parent
 PHOTOS = ROOT / "replays/photos"
 OUT = ROOT / "data/hawks_tune_colour.json"
 CC = np.array(COLORCHECKER, float)
-TUNE = {k[5:]: v for k, v in color.HAWKS_TUNE.items() if k.startswith("lift_")}
+TUNE = {k[5:]: v for k, v in color.HAWKS_TUNE.items() if k.startswith("lift_")}   # the curve only
 
-# Lifted ColorChecker charts: photo, chart key, what each patch was sent.
+R30_TABLE = ROOT / "data/hawks_tune_colour_r30.json"   # the table W (R30) was printed with
+W_TUNE = {"a": 0.01945, "b": 0.0000756}                 # and its tone curve
+
+
+def _w(strength):
+    return color.colour_correct(color.lift(CC, **W_TUNE), color.load_colour(R30_TABLE), strength)
+
+
+# Lifted ColorChecker charts: label, photo, chart key, what each patch was sent.
 CHARTS = [
-    ("2026-12-20_T", "P", color.exposure(CC, 0.75)),
-    ("2026-12-20_V-T2", "P", color.lift(CC, 0.0160)),
+    ("T", "2026-12-20_T", "P", lambda: color.exposure(CC, 0.75)),
+    ("T2", "2026-12-20_V-T2", "P", lambda: color.lift(CC, 0.0160)),
+    ("W half", "2026-12-20_W", "half", lambda: _w(0.5)),
+    ("W full", "2026-12-20_W", "full", lambda: _w(1.0)),
 ]
-SIGMA = 25.0     # degrees, hue smoothing
+SIGMA = 20.0       # degrees, hue smoothing
+SIGMA_REL = 0.12   # relative chroma smoothing (deep blue and blue flower share a hue)
+KNEE = 0.85        # colour_correct's roll-off start, relative to the cube's surface
+REL = np.linspace(0.0, 1.0, 11)
 K_RANGE = (0.8, 2.5)
 DH_MAX = 20.0
 
@@ -68,55 +81,62 @@ def wrap(d):
 
 
 def needs():
-    """Per photo: (log chroma gain, hue turn, card chroma) per chromatic patch,
-    and the grays' (L* sent, a*, b* printed - card)."""
-    C_t, h_t = ch(lab_of(color.lift(CC, **TUNE)))
-    per, grays = [], []
-    for photo, key, sent in CHARTS:
-        lab, _ = pc.measure(PHOTOS / f"{photo}.jpg", json.loads((PHOTOS / f"points/{photo}.json").read_text()))
-        p, c, s = lab[key], lab["card"], lab_of(sent)
+    """Per chart: (label, log chroma gain, hue turn, card chroma) per chromatic
+    patch, against what the tone curve alone sends; and per gray (L* sent, the
+    a*, b* offset it needs: the offset it was sent with minus printed - card)."""
+    tune = lab_of(color.lift(CC, **TUNE))
+    C_t, h_t = ch(tune)
+    per, grays, cache = [], [], {}
+    n = slice(0, 18)                      # chromatic patches (the grays have no hue)
+    for label, photo, key, sent in CHARTS:
+        if photo not in cache:
+            cache[photo] = pc.measure(PHOTOS / f"{photo}.jpg",
+                                      json.loads((PHOTOS / f"points/{photo}.json").read_text()))[0]
+        lab = cache[photo]
+        p, c, s = lab[key], lab["card"], lab_of(sent())
         (Cp, hp), (Cc, hc), (Cs, hs) = ch(p), ch(c), ch(s)
-        n = slice(0, 18)                  # chromatic patches (the grays have no hue)
         r, shift = Cp[n] / Cs[n], wrap(hp[n] - hs[n])
-        k = np.log((Cc[n] / r) / C_t[n])
-        dh = wrap(hc[n] - shift - h_t[n])
-        per.append((photo, k, dh, Cc[n]))
-        L_tune = lab_of(color.lift(CC, **TUNE))[:, 0]
+        per.append((label, np.log((Cc[n] / r) / C_t[n]), wrap(hc[n] - shift - h_t[n]), Cc[n]))
         for i in range(19, 23):           # n8 .. n3.5 (white: paper; black: flare)
-            grays.append((L_tune[i], *(p[i, 1:] - c[i, 1:])))
-    return per, np.array(grays), ch(lab_of(color.lift(CC, **TUNE)))
+            grays.append((tune[i, 0], *((s[i, 1:] - tune[i, 1:]) - (p[i, 1:] - c[i, 1:]))))
+    rel = C_t / np.maximum(color.max_chroma(tune[:, 0], np.radians(h_t)), C_t)
+    return per, np.array(grays), (C_t, h_t, rel)
 
 
 def fit(verbose=True):
-    per, grays, (C_t, h_t) = needs()
+    per, grays, (C_t, h_t, rel) = needs()
     k = np.mean([q[1] for q in per], 0)
     dh = np.mean([q[2] for q in per], 0)
     w = np.clip(np.mean([q[3] for q in per], 0) / 30, 0.1, 1)
     hue = np.arange(0, 360, 5.0)
-    K = np.exp(-0.5 * (wrap(hue[:, None] - h_t[None, :18] % 360) / SIGMA) ** 2) * w
-    k_tab = np.clip(np.exp((K * k).sum(1) / K.sum(1)), *K_RANGE)
-    dh_tab = np.clip((K * dh).sum(1) / K.sum(1), -DH_MAX, DH_MAX)
+    Kh = np.exp(-0.5 * (wrap(hue[:, None] - h_t[None, :18] % 360) / SIGMA) ** 2)      # (hue, patch)
+    Kr = np.exp(-0.5 * ((REL[:, None] - rel[None, :18]) / SIGMA_REL) ** 2)            # (rel, patch)
+    K = Kh[:, None, :] * Kr[None, :, :] * w                                           # (hue, rel, patch)
+    k_tab = np.clip(np.exp((K * k).sum(-1) / K.sum(-1)), *K_RANGE)
+    dh_tab = np.clip((K * dh).sum(-1) / K.sum(-1), -DH_MAX, DH_MAX)
     A = np.c_[np.ones(len(grays)), grays[:, 0] - 60]
     ca, *_ = np.linalg.lstsq(A, grays[:, 1], rcond=None)
     cb, *_ = np.linalg.lstsq(A, grays[:, 2], rcond=None)
     lo, hi = grays[:, 0].min(), grays[:, 0].max()     # held outside the measured range
     gL = np.array([0.0, 20, lo, hi, 100])
     Lc = np.clip(gL, lo, hi)
-    ga = np.where((gL > 0) & (gL < 100), -(ca[0] + ca[1] * (Lc - 60)), 0)
-    gb = np.where((gL > 0) & (gL < 100), -(cb[0] + cb[1] * (Lc - 60)), 0)
-    table = {"hue": hue.tolist(), "k": k_tab.round(4).tolist(), "dh": dh_tab.round(2).tolist(),
+    ga = np.where((gL > 0) & (gL < 100), ca[0] + ca[1] * (Lc - 60), 0)
+    gb = np.where((gL > 0) & (gL < 100), cb[0] + cb[1] * (Lc - 60), 0)
+    table = {"knee": KNEE, "hue": hue.tolist(), "rel": REL.tolist(), "k": k_tab.round(4).tolist(),
+             "dh": dh_tab.round(2).tolist(),
              "gray_L": gL.tolist(), "gray_a": ga.round(2).tolist(), "gray_b": gb.round(2).tolist()}
     if verbose:
-        print(f"{'patch':14} {'hue':>5} {'C':>5}" + "".join(f"{q[0][11:]:>16}" for q in per)
-              + f"{'mean':>14}{'table':>14}")
+        T = {kk: np.asarray(v, float) for kk, v in table.items()}
         hd = h_t[:18] % 360
-        tk = np.interp(hd, np.r_[hue - 360, hue, hue + 360], np.tile(k_tab, 3))
-        td = np.interp(hd, np.r_[hue - 360, hue, hue + 360], np.tile(dh_tab, 3))
+        tk = color._lookup(T, "k", hd, rel[:18])
+        td = color._lookup(T, "dh", hd, rel[:18])
+        print(f"{'patch':14} {'hue':>4} {'rel':>4}" + "".join(f"{q[0]:>14}" for q in per)
+              + f"{'mean':>14}{'table':>14}")
         for i in range(18):
-            print(f"{pc.NAMES[i]:14} {hd[i]:5.0f} {C_t[i]:5.1f}"
-                  + "".join(f"  x{np.exp(q[1][i]):4.2f} {q[2][i]:+5.1f}d" for q in per)
-                  + f"  x{np.exp(k[i]):4.2f} {dh[i]:+5.1f}d  x{tk[i]:4.2f} {td[i]:+5.1f}d")
-        print("\ngrays, printed - card (a*, b*) at the tone curve's L*:")
+            print(f"{pc.NAMES[i]:14} {hd[i]:4.0f} {rel[i]:4.2f}"
+                  + "".join(f"  x{np.exp(q[1][i]):4.2f} {q[2][i]:+5.1f}" for q in per)
+                  + f"  x{np.exp(k[i]):4.2f} {dh[i]:+5.1f}  x{tk[i]:4.2f} {td[i]:+5.1f}")
+        print("\ngrays: a*, b* offset needed, at the tone curve's L*:")
         for g in grays:
             print(f"  L* {g[0]:5.1f}: {g[1]:+5.1f} {g[2]:+5.1f}")
         print("gray offset table (L*: da, db):",
@@ -127,7 +147,7 @@ def fit(verbose=True):
 def main() -> int:
     table = fit()
     table["about"] = ("Hawk's Tune colour correction for color.colour_correct, from "
-                      "tools/colour_fit.py on photos " + ", ".join(c[0] for c in CHARTS))
+                      "tools/colour_fit.py on charts " + ", ".join(c[0] for c in CHARTS))
     OUT.write_text(json.dumps(table, indent=1) + "\n")
     print(f"\nwrote {OUT.relative_to(ROOT)}")
     return 0
