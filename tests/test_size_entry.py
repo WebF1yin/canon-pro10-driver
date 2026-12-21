@@ -63,3 +63,23 @@ def test_patches_found_on_part_a_captures():
         assert amount[26].sum() == 0, name                                   # white
         assert amount[0, chans.index("k")] > 1 and amount[0].argmax() == chans.index("k"), name
         assert all(amount[i].sum() > 0.5 for i in range(33) if i != 26), name
+
+
+def test_patches_found_when_the_marks_are_cut_off():
+    """Pro Platinum, part A redo. L paper is as big as the chart, so its margins cut the
+    corner marks off: the grid is found at actual size. Every size matches the
+    Pro Platinum table equally (one table for all sizes)."""
+    cap = ROOT / "captures/2026-12-21"
+    fits = []
+    for name in ("l", "14x17", "a3plus-art30"):
+        chans, amount, place = size_entry.patches(cap / f"sizes__proplat__std__{name}.prn")
+        assert bool(place.get("clipped")) == (name == "l") and place["turn"] == 0, (name, place)
+        fit = size_entry.match_table(chans, amount)
+        assert sum(fit["4x6"]) < 0.05 and fit["4x6"][1] < fit["media43"][1], (name, fit)
+        fits.append(fit["4x6"])
+    assert np.ptp(np.array(fits), axis=0).max() < 0.002
+
+
+def test_2l_is_not_5x7():
+    assert size_entry.ppd_name(3000, 4205)[0] == "2L"      # 127 x 178 mm
+    assert size_entry.ppd_name(3000, 4200)[0] == "5x7"     # 5 x 7 in
