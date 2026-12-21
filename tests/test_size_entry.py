@@ -1,0 +1,47 @@
+"""tools/size_entry.py reads Canon's page setup as the driver's SIZES table has it."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import size_entry  # noqa: E402
+from pro10re import color  # noqa: E402
+
+CAP = ROOT / "captures/2026-12-20"
+
+
+def test_4x6_setup_is_the_drivers():
+    a = size_entry.page_setup(size_entry.setup(CAP / "primaries__proplat__std__a.prn"))
+    b = size_entry.page_setup(size_entry.setup(CAP / "primaries__proplat__std__bl.prn"))
+    assert (a["paper_w"], a["paper_h"], a["size_code"], a["media_code"], a["byte7"]) == (2400, 3600, 0x34, 0x33, 0)
+    assert (a["left"], a["right"], a["top"], a["bottom"]) == (80, 80, 70, 118)
+    assert b["borderless"] and (-b["left"], -b["right"], -b["top"], -b["bottom"]) == (66, 67, 47, 119)
+    assert size_entry.ppd_name(a["paper_w"], a["paper_h"]) == ("4x6", "4 x 6 in")
+
+
+def test_letter_setup_is_the_drivers():
+    a = size_entry.page_setup(size_entry.setup(CAP / "color_ramps__proplat__std__png-letter-hdr.prn"))
+    assert (a["paper_w"], a["paper_h"], a["size_code"], a["media_code"], a["byte7"]) == (5100, 6600, 0x0d, 0x43, 7)
+    assert (a["left"], a["right"], a["top"], a["bottom"]) == (151, 149, 70, 118)
+
+
+def test_only_the_new_commands_differ():
+    ref = size_entry.setup(size_entry.REFERENCE)
+    assert size_entry.differences(size_entry.setup(CAP / "primaries__proplat__std__bl.prn"), ref) == []
+    g2 = size_entry.differences(size_entry.setup(CAP / "primaries__glossy2__std__a.prn"), ref)
+    assert {d.split(":")[0] for d in g2} == {"ESC (c", "ESC (d", "ESC (t", "ESC (l", "ESC (J", "ESC (L"}
+
+
+def test_table_match_picks_its_own_table():
+    rgb = np.array(size_entry.NODES, np.float32)
+    for name, path in size_entry.TABLES.items():
+        levels, chans, table, _ = color.load_lut(path)
+        fit = size_entry.match_table(chans, color.tetra(rgb, levels, table))
+        assert fit[name] == (0.0, 0.0)
+        other = fit["letter" if name == "4x6" else "4x6"]
+        assert other[1] > 0.03

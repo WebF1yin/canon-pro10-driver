@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Turn Canon's capture of one paper size into the driver's entry for it.
+
+Give it a batch 02 capture of testimages/out/sizes.pdf on one paper size
+(captures/<date>/sizes__<media>__std__<size>.prn) and, if there is one, the
+borderless capture of the same size (..._<size>-bl.prn). It prints:
+
+  - the page setup Canon sent: paper size, margins (borderless: ink past each
+    edge), the ESC (P size and media bytes, ESC (p byte 7;
+  - every page-setup command that differs from what rastertopro10 sends (another
+    tray, resolution or ink format would need driver work first);
+  - which of the driver's two Pro Platinum tables (4x6 or Letter) matches the ink
+    Canon put on the chart's 33 patches. They differ in the Chroma Optimizer (P, Q);
+  - the line for SIZES in driver/src/rastertopro10.c and the lines for the PPD.
+
+Usage:  uv run tools/size_entry.py BORDERED.prn [BORDERLESS.prn]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from canon_lut import planes_drops, runs  # noqa: E402
+from pro10re import color, stream  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+REFERENCE = ROOT / "captures/2026-12-20/primaries__proplat__std__a.prn"   # what the driver sends
+TABLES = {"4x6": ROOT / "data/canon_proplat_std_4x6.npz",
+          "letter": ROOT / "data/canon_proplat_std_cube9.npz"}
+
+# PPD names (Adobe / CUPS, so CUPS maps them to PWG names) for the PRO-10's sizes.
+KNOWN = [  # keyword, text, width mm, height mm
+    ("3.5x5", "L, 3.5 x 5 in", 89, 127), ("4x6", "4 x 6 in", 101.6, 152.4),
+    ("5x7", "5 x 7 in", 127, 177.8), ("8x10", "8 x 10 in", 203.2, 254),
+    ("10x12", "10 x 12 in", 254, 304.8), ("Letter", "US Letter", 215.9, 279.4),
+    ("Legal", "US Legal", 215.9, 355.6), ("Tabloid", "11 x 17 in", 279.4, 431.8),
+    ("14x17", "14 x 17 in", 355.6, 431.8), ("A5", "A5", 148, 210), ("A4", "A4", 210, 297),
+    ("A3", "A3", 297, 420), ("SuperB", "A3+, 13 x 19 in", 329, 483),
+    ("B5", "B5 (JIS)", 182, 257), ("B4", "B4 (JIS)", 257, 364),
+]
+
+# testimages make_sizes: 33 patches on the 9-level table's nodes, 6 columns.
+NODES = [(r, g, b) for r in (0, 128, 255) for g in (0, 128, 255) for b in (0, 128, 255)] \
+    + [(v, v, v) for v in (32, 64, 96, 160, 192, 224)]
+COLS = 6
+GRID_INKS = "CMYcmRH"       # locate the grid without k, P, Q (they also print browser text)
+
+
+def setup(path: Path) -> dict[str, bytes]:
+    """The first page's ESC ( commands up to the raster: {letter: arguments}."""
+    out: dict[str, bytes] = {}
+    for t in stream.parse(path.read_bytes()).tokens:
+        if t.kind == "esc(" and t.cmd not in out:
+            out[t.cmd] = t.data
+            if t.cmd == "L":
+                break
+    return out
+
+
+def page_setup(cmds: dict[str, bytes]) -> dict:
+    p = cmds["p"]
+    be = lambda o, n=4: int.from_bytes(p[o:o + n], "big", signed=True)  # noqa: E731
+    left, top, area_w, area_h, paper_w, paper_h = (be(o) for o in (14, 18, 22, 26, 38, 42))
+    P = cmds["P"]
+    return {"paper_w": paper_w, "paper_h": paper_h, "left": left, "top": top,
+            "right": paper_w - left - area_w, "bottom": paper_h - top - area_h,
+            "area_w": area_w, "area_h": area_h, "byte7": p[7],
+            "size_code": P[1], "media_code": P[3], "borderless": left < 0}
+
+
+def differences(cmds: dict[str, bytes], ref: dict[str, bytes]) -> list[str]:
+    """Commands that differ from the driver's own (ESC (p, (P size/media aside)."""
+    out = []
+    for c in sorted(set(cmds) | set(ref)):
+        a, b = cmds.get(c), ref.get(c)
+        if c in "pe":                                       # (e: blank lines, picture's
+            continue
+        if c == "P" and a and b and len(a) == len(b):
+            a, b = a[:1] + a[2:3] + a[4:], b[:1] + b[2:3] + b[4:]
+        if a != b:
+            out.append(f"ESC ({c}: Canon {a.hex(' ') if a is not None else '-'}, "
+                       f"driver {b.hex(' ') if b is not None else '-'}")
+    return out
+
+
+def patches(path: Path) -> tuple[str, np.ndarray]:
+    """Ink on each of the 33 patches, in drop units: (channels, amount[33, nch])."""
+    job, P = planes_drops(path)
+    chans = "".join(c for c in job.channel_order if c in P)
+    ink = np.zeros_like(next(iter(P.values())), bool)
+    for c in GRID_INKS:
+        if c in P:
+            ink |= P[c] > 0
+    dots = job.resolution[0] / 300                         # dots per chart pixel at actual size
+    rows = runs(ink.mean(1) > 0.01, int(40 * dots))
+    cols = runs(ink.mean(0) > 0.01, int(40 * dots))
+    if len(rows) != 6 or len(cols) != COLS:
+        raise SystemExit(f"{path.name}: found {len(rows)} x {len(cols)} patch rows x columns, "
+                         "not 6 x 6: is this the sizes chart?")
+    amount = np.zeros((len(NODES), len(chans)), np.float32)
+    for i in range(len(NODES)):
+        (y0, y1), (x0, x1) = rows[i // COLS], cols[i % COLS]
+        my, mx = (y1 - y0) // 5, (x1 - x0) // 5
+        amount[i] = [P[c][y0 + my:y1 - my, x0 + mx:x1 - mx].mean() for c in chans]
+    return chans, amount
+
+
+def match_table(chans: str, amount: np.ndarray) -> dict[str, tuple[float, float]]:
+    """RMS difference (drop units) to each table: (colour inks, Chroma Optimizer P+Q).
+    The exact black patch is left out: Canon prints it as k only (tables keep it apart)."""
+    rgb = np.array(NODES[1:], np.float32)
+    got = amount[1:]
+    out = {}
+    for name, path in TABLES.items():
+        levels, tchans, table, _ = color.load_lut(path)
+        pred = color.tetra(rgb, levels, table)
+        idx = [(chans.index(c), tchans.index(c)) for c in tchans if c in chans]
+        co = [(i, j) for i, j in idx if tchans[j] in "PQ"]
+        col = [(i, j) for i, j in idx if tchans[j] not in "PQ"]
+        rms = lambda pairs: float(np.sqrt(np.mean([(got[:, i] - pred[:, j]) ** 2  # noqa: E731
+                                                   for i, j in pairs])))
+        out[name] = (rms(col), rms(co))
+    return out
+
+
+def ppd_name(paper_w: int, paper_h: int) -> tuple[str, str]:
+    mm = lambda v: v / 600 * 25.4  # noqa: E731
+    best = min(KNOWN, key=lambda k: abs(k[2] - mm(paper_w)) + abs(k[3] - mm(paper_h)))
+    if abs(best[2] - mm(paper_w)) + abs(best[3] - mm(paper_h)) > 2:
+        return "Custom", f"{mm(paper_w):.0f} x {mm(paper_h):.0f} mm"
+    return best[0], best[1]
+
+
+def pt(v: int) -> str:
+    return f"{v * 72 / 600:.2f}".rstrip("0").rstrip(".")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("bordered", type=Path)
+    ap.add_argument("borderless", type=Path, nargs="?")
+    ns = ap.parse_args()
+    ref = setup(REFERENCE)
+
+    a_cmds = setup(ns.bordered)
+    a = page_setup(a_cmds)
+    if a["borderless"]:
+        raise SystemExit(f"{ns.bordered.name} is a borderless capture: give the bordered one first")
+    kw, text = ppd_name(a["paper_w"], a["paper_h"])
+    w_pt, h_pt = round(a["paper_w"] * 72 / 600), round(a["paper_h"] * 72 / 600)
+    print(f"== {ns.bordered.name}: {kw} ({text})")
+    print(f"paper {a['paper_w']} x {a['paper_h']} (1/600 in) = {a['paper_w'] / 600 * 25.4:.1f} x "
+          f"{a['paper_h'] / 600 * 25.4:.1f} mm = {w_pt} x {h_pt} pt")
+    print(f"margins (1/600 in): left {a['left']}, right {a['right']}, top {a['top']}, "
+          f"bottom {a['bottom']};  ESC (P size 0x{a['size_code']:02x}, media 0x{a['media_code']:02x};"
+          f"  ESC (p byte 7: 0x{a['byte7']:02x}")
+    diff = differences(a_cmds, ref)
+    for d in diff:
+        print("  DIFFERS:", d)
+
+    bl = (0, 0, 0, 0)
+    if ns.borderless:
+        b_cmds = setup(ns.borderless)
+        b = page_setup(b_cmds)
+        if (b["paper_w"], b["paper_h"]) != (a["paper_w"], a["paper_h"]):
+            raise SystemExit(f"{ns.borderless.name}: another paper size ({b['paper_w']} x {b['paper_h']})")
+        bl = (-b["left"], -b["right"], -b["top"], -b["bottom"])
+        print(f"borderless, ink past the edges (1/600 in): left {bl[0]}, right {bl[1]}, top {bl[2]}, "
+              f"bottom {bl[3]};  ESC (P size 0x{b['size_code']:02x}, media 0x{b['media_code']:02x}")
+        if (b["size_code"], b["media_code"]) != (a["size_code"], a["media_code"]):
+            print("  DIFFERS: borderless ESC (P codes differ from bordered: the driver needs a field")
+        for d in differences(b_cmds, ref):
+            print("  DIFFERS (borderless):", d)
+
+    chans, amount = patches(ns.bordered)
+    fit = match_table(chans, amount)
+    for name, (col, co) in fit.items():
+        print(f"table {name:6s}: rms colour inks {col:.3f}, Chroma Optimizer {co:.3f} (drop units)")
+    best = min(fit, key=lambda k: sum(fit[k]))
+    if sum(fit[best]) > 0.15:
+        print("  neither table fits well: this size needs its own table (rgb_cube9 on this size)")
+
+    print("\n/* driver/src/rastertopro10.c, SIZES */")
+    print(f'  {{"{kw}", {w_pt}, {h_pt}, {a["paper_w"]}, {a["paper_h"]}, 0x{a["size_code"]:02x}, '
+          f'0x{a["media_code"]:02x}, 0x{a["byte7"]:02x}, {a["left"]}, {a["right"]}, {a["top"]}, '
+          f'{a["bottom"]}, {bl[0]}, {bl[1]}, {bl[2]}, {bl[3]},\n   pro10_lut_{best}, pro10_black_{best}}},')
+    area = f'"{pt(a["left"])} {pt(a["bottom"])} {pt(a["paper_w"] - a["right"])} {pt(a["paper_h"] - a["top"])}"'
+    print("\n*% driver/ppd/canon-pro10.ppd")
+    for key in ("PageSize", "PageRegion"):
+        print(f'*{key} {kw}/{text}: "<</PageSize[{w_pt} {h_pt}]/ImagingBBox null>>setpagedevice"')
+        if ns.borderless:
+            print(f'*{key} {kw}.Fullbleed/{text} (Borderless): '
+                  f'"<</PageSize[{w_pt} {h_pt}]/ImagingBBox null>>setpagedevice"')
+    print(f"*ImageableArea {kw}/{text}: {area}")
+    if ns.borderless:
+        print(f'*ImageableArea {kw}.Fullbleed/{text} (Borderless): "0 0 {w_pt} {h_pt}"')
+    print(f'*PaperDimension {kw}/{text}: "{w_pt} {h_pt}"')
+    if ns.borderless:
+        print(f'*PaperDimension {kw}.Fullbleed/{text} (Borderless): "{w_pt} {h_pt}"')
+    return 1 if diff else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

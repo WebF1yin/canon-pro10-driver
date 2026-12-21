@@ -53,11 +53,13 @@
 static const char CHANNELS[NCHAN + 1] = "CMYKcmRkHPQ";   /* ESC (L order */
 
 /* ------------------------------------------------------------------------ */
-/* Paper sizes. Margins in 1/600 in (bordered printing, Canon's spec).       */
+/* Paper sizes, as Canon's driver sets them up (tools/size_entry.py prints an
+   entry from a capture). Sizes and margins in 1/600 in.                     */
 
 typedef struct {
   const char *name;
-  int w_pt, h_pt;               /* PageSize in points */
+  int w_pt, h_pt;               /* PageSize in points (the PPD's), to match the job */
+  int paper_w, paper_h;         /* the paper, 1/600 in, as Canon's ESC (p gives it */
   unsigned char size_code;      /* ESC (P byte 2 (Gutenprint's canon_size_type) */
   unsigned char media_code;     /* ESC (P byte 4: Pro Platinum, as Canon sends it */
   unsigned char p_byte7;        /* ESC (p byte 7, as Canon sends it */
@@ -68,9 +70,9 @@ typedef struct {
 } pro10_size_t;
 
 static const pro10_size_t SIZES[] = {
-  {"4x6", 288, 432, 0x34, 0x33, 0x00, 80, 80, 70, 118, 66, 67, 47, 119,
+  {"4x6", 288, 432, 2400, 3600, 0x34, 0x33, 0x00, 80, 80, 70, 118, 66, 67, 47, 119,
    pro10_lut_4x6, pro10_black_4x6},
-  {"Letter", 612, 792, 0x0d, 0x43, 0x07, 151, 149, 70, 118, 0, 0, 0, 0,
+  {"Letter", 612, 792, 5100, 6600, 0x0d, 0x43, 0x07, 151, 149, 70, 118, 0, 0, 0, 0,
    pro10_lut_letter, pro10_black_letter},
 };
 
@@ -108,8 +110,8 @@ static geom_t geometry(const pro10_size_t *s, int borderless)
 {
   geom_t g;
   g.borderless = borderless;
-  g.paper_w = s->w_pt * 600 / 72;
-  g.paper_h = s->h_pt * 600 / 72;
+  g.paper_w = s->paper_w;
+  g.paper_h = s->paper_h;
   if (borderless) {
     g.left = -s->bl_left;
     g.top = -s->bl_top;
@@ -437,8 +439,11 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
 {
   const pro10_size_t *s = find_size(h);
   if (!s) {
+    char list[256] = "";
+    for (size_t i = 0; i < sizeof SIZES / sizeof *SIZES; i++)
+      snprintf(list + strlen(list), sizeof list - strlen(list), "%s%s", i ? ", " : "", SIZES[i].name);
     fprintf(stderr, "ERROR: rastertopro10: page size %ux%u pt not supported "
-            "(this driver prints 4x6 and Letter)\n", h->PageSize[0], h->PageSize[1]);
+            "(this driver prints %s)\n", h->PageSize[0], h->PageSize[1], list);
     return -1;
   }
   if (h->cupsBitsPerColor != 8 || h->cupsBitsPerPixel != 24 || h->cupsColorOrder != CUPS_ORDER_CHUNKED
