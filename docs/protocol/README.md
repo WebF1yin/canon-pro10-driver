@@ -76,6 +76,38 @@ Bordered margins: left/right 80, top 70, bottom 118 (1/600 in), matching the
 is 66 left, 67 right, 47 top, 119 bottom; Gutenprint's generic borderless values
 (−8/−8/−6/−15 pt = −66/−66/−50/−125) are close but not equal.
 
+**Every paper size (batch 02, Pro Platinum, `captures/2026-12-21/sizes__*`):** the
+`ESC (P` size code is the same bordered and borderless, and only the size code and
+the `ESC (p` geometry change between sizes; media 0x33 throughout. Bordered margins
+are 80/80/70/118 (±1 from rounding the paper to 1/600 in) except Letter and Legal,
+151/149/70/118 with `ESC (p` byte 7 = 0x07. The Art Paper Margin sizes have their own
+size codes and 708–710 (30 mm) at the top and bottom. Borderless overspill is
+66/66–67/47/118–119 on every size, and `ESC (p` byte 7 is 0 there even for Letter.
+
+| Size | code | | Size | code | | Size | code |
+|---|---|---|---|---|---|---|---|
+| A5 | 01 | | 4x6 | 34 | | Letter (Art 30) | 60 |
+| A4 | 03 | | 5x7 | 37 | | 11x17 (Art 30) | 8c |
+| A3 | 05 | | 8x10 | 49 | | A4 (Art 30) | 5e |
+| B5 | 08 | | 10x12 | 48 | | A3 (Art 30) | 5f |
+| B4 | 0a | | 14x17 | 47 | | A3+ (Art 30) | 61 |
+| Letter | 0d | | L (89x127) | 32 | | Hagaki | 14 |
+| Legal | 0f | | 2L (127x178) | 33 | | Hagaki 2 | 39 |
+| 11x17 | 11 | | A3+ (329x483) | 2c | | Disc tray K | 5c |
+
+Borderless sizes in Canon's driver: Letter, A4, A3, A3+, 4x6, 5x7, 8x10, 10x12, 14x17,
+L, 2L, Hagaki.
+
+**Borderless enlargement** is the driver's, not the printer's: the job only says where
+ink may go. At the default *Amount of Extension* Canon enlarges the page about the
+paper's centre by one factor both ways, so that the picture is 42/600 in wider than
+the paper on each side: (paper width + 84) / paper width, 1.035 on 4x6, 1.0167 on
+Letter, 1.0101 on 14x17 (measured on every borderless size against its bordered
+capture, ±0.0005). The slider at its minimum does not enlarge at all (1.000); at its
+maximum the overhang is 66, the ink's reach past the side edges (1.055 on 4x6). The
+ink area in `ESC (p` is the same at every slider position. The picture also ends up
+0.6–1 mm lower than centred (+30 to +49 at 1/1200 in), not yet modelled.
+
 **`ESC (e` counts blocks in multi-raster mode** (16 lines at 1200 dpi, 8 at 600
 dpi: 1/75 in either way). Gutenprint already divides its top margin by lines per
 block. With this, every decoded patch lands within ~0.02 in of where the chart

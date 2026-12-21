@@ -53,8 +53,9 @@ Letter up), not Canon's.
 - **Media:** Pro Platinum, Plus Glossy II, Pro Luster, Plus Semi-gloss, Matte Photo
   Paper. Not plain paper, art paper or discs.
 - Canon enlarges the image to cover the strip past the edges (*Amount of Extension*
-  slider). The edges can smudge or print slightly worse at the top and bottom on some
-  papers.
+  slider): by default so the picture is 1.8 mm wider than the paper on each side
+  (3.5% on 4x6, 1% on 14x17); none at the slider's minimum, 2.8 mm at its maximum.
+  The edges can smudge or print slightly worse at the top and bottom on some papers.
 
 **Driver now:** 4x6 (ink 66 / 67 / 47 / 119 at 1/600 in past left / right / top / bottom,
 from Canon's capture; R33 printed with no white edges). **Needs:** the other sizes, and
