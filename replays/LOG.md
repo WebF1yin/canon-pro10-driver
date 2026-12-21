@@ -481,6 +481,8 @@ each, so the narrower one ships. Pure primaries, white and black still map to th
   multi-page job: page 2 repeats the page setup without a second reset (Gutenprint's
   layout; no capture of Canon's has two pages).
 - Printed as job 58 (IPP, 2026-12-20): completed successfully.
+- Both sheets came out (photos `2026-12-20_X_p1.jpg` ramps, `2026-12-20_X_p2.jpg`
+  ColorChecker pair): page 2 prints after page 1 with no reset between them.
 
 ## R33 — borderless 4x6 (C filter)
 
@@ -496,5 +498,18 @@ each, so the narrower one ships. Pure primaries, white and black still map to th
   top / bottom edges. ESC (P unchanged. Our header is byte-identical to Canon's up to
   the raster, except the top-blank count, which depends on the picture.
 - Canon enlarges the picture to cover the overspill; ours repeats the edge pixels.
-- Printed as job 59 (IPP, 2026-12-20). Check: no white at any edge; the black lines
-  2 mm and 5 mm from each edge (a line nearer the edge means the sheet sits off-centre).
+- Printed as job 59 (IPP, 2026-12-20), photo `2026-12-20_R33.jpg`.
+- **Result: no white at any edge.** Black lines measured in the photo (about 7 px/mm,
+  so +-0.3 mm), distance of the 2 mm / 5 mm lines from the paper edge, three scan
+  lines per edge; comparing opposite edges cancels the edge-finding bias:
+
+  | edge | 2 mm line | 5 mm line |
+  |---|---|---|
+  | top | 2.4 mm | 5.4 mm |
+  | bottom | 1.4 mm | 4.3 mm |
+  | left / right | the left lines sit 0.35 mm nearer the edge than the right | |
+
+  The picture sits about 0.7 mm towards the bottom and 0.35 mm towards the left, with a
+  small skew (about 0.3 deg), well inside the overspill (2 mm top, 5 mm bottom, 2.8 mm
+  sides). The page setup is Canon's byte for byte, so this is the paper feed, not the
+  driver.
