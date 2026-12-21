@@ -4,8 +4,10 @@
  *
  * Reads CUPS raster (8-bit RGB, 300 dpi) and writes the printer's native job:
  * Canon's IVEC XML wrapper, BJL, page setup, and the raster, framed in ESC (N
- * blocks: 1200 dpi 2-bit for the 11 ink channels on Pro Platinum, 600 dpi 4-bit
- * for 9 inks plus the gloss optimizer packed three dots a byte on Plus Glossy II.
+ * blocks, in the paper's mode as Canon's driver sends it: 1200 dpi 2-bit for 11
+ * ink channels (Pro Platinum and the papers printed at High), 600 dpi 4-bit for 9
+ * inks plus the Chroma Optimizer packed three dots a byte (the other photo and
+ * fine-art papers), or 600 dpi with every ink packed (plain paper).
  *
  * Colour: each pixel goes through a profile (Canon, or Hawk's Tune: a lighter,
  * less inky tone curve and colour correction, baked into a 33^3 sRGB grid), then
@@ -19,10 +21,12 @@
  * pro10re.writer.build_job() write (tests/test_driver.py).
  *
  * Usage (as CUPS runs it): rastertopro10 job user title copies options [file]
- * Option "MediaType": PhotoProPlat (Canon's colours), PhotoPlusGloss2 (Canon's
- * colours on Photo Paper Plus Glossy II) or HawksTune (budget glossy, Hawk's
- * Tune colours); default: the PPD's *DefaultMediaType. The older option
- * "Profile" (Canon or HawksTune) is still honoured, from the job or the PPD.
+ * Option "MediaType": one of the PAPERS keywords below (Canon's papers with
+ * Canon's colours, or HawksTune: budget glossy, Hawk's Tune colours); default:
+ * the PPD's *DefaultMediaType. The older option "Profile" (Canon or HawksTune) is
+ * still honoured, from the job or the PPD. Option "cupsPrintQuality" (Normal or
+ * High; or IPP print-quality 4 or 5); default: the PPD's, else Normal (Canon's
+ * Standard). Papers that Canon prints only at High print at High.
  * Environment: PRO10_SETTIME=YYYYMMDDhhmmss fixes the BJL time stamp (tests).
  */
 
@@ -82,47 +86,100 @@ enum { F2 = 2,     /* 2 bits per dot, four dots per byte, first dot in the high 
 typedef struct {
   const char *name;
   unsigned char c_media;        /* ESC (c byte 2 */
+  unsigned char quality;        /* ESC (c byte 3: 02 Standard, 03 High */
+  unsigned char tray;           /* ESC (l byte 1: 34 rear tray, 36 manual feed slot */
   unsigned char l_media;        /* ESC (l byte 2 */
   unsigned char P_media;        /* ESC (P byte 4 */
   int u_dot;                    /* 1/1200 in per dot: 1 (1200 dpi) or 2 (600 dpi) */
   int lines;                    /* raster lines per ESC (N block */
   const char *channels;         /* ESC (L */
   unsigned char fmt[MAXCHAN];   /* per channel, in ESC (L order */
-  unsigned char top[MAXCHAN];   /* highest dot level sent, per channel */
   unsigned char t[36];          /* ESC (t */
   const float *lut, *black;     /* RGB -> dot levels, and the recipe for exact black */
+  const unsigned char *top;     /* highest dot level sent, per table ink */
+  int art30;                    /* Canon prints it only on the Art Paper Margin 30 sizes */
+  int borderless;               /* Canon's driver offers borderless on it */
 } pro10_media_t;
 
 #define SLOTS9(a, b, c) a, b, c, a, b, c, a, b, c, a, b, c, a, b, c, a, b, c, a, b, c, a, b, c, a, b, c
 
-static const pro10_media_t PRO_PLATINUM = {
-  "Photo Paper Pro Platinum", 0x1e, 0x24, 0x33, 1, 16, "CMYKcmRkHPQ",
-  {F2, F2, F2, F2, F2, F2, F2, F2, F2, F2, F2}, {2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2},
-  {0x80, 0x80, 0x01, SLOTS9(0x02, 0x00, 0x04), 0x02, 0x00, 0x03, 0x02, 0x00, 0x03},
-  pro10_lut_proplat, pro10_black_proplat};
+/* The three modes: dot size, lines per block, channels, formats, ESC (t. */
+#define MODE_1200 1, 16, "CMYKcmRkHPQ", {F2, F2, F2, F2, F2, F2, F2, F2, F2, F2, F2}, \
+  {0x80, 0x80, 0x01, SLOTS9(0x02, 0x00, 0x04), 0x02, 0x00, 0x03, 0x02, 0x00, 0x03}
+/* 600 dpi, 4-bit dots, the Chroma Optimizer packed. Canon mixes only the two levels
+   around each amount, as the threshold dither does. */
+#define MODE_600 2, 8, "CMYKcmRkHP", {F4, F4, F4, F4, F4, F4, F4, F4, F4, F36}, \
+  {0x80, 0x80, 0x01, SLOTS9(0x04, 0x00, 0x10), 0x24, 0x00, 0x06, 0x00, 0x00, 0x00}
+#define MODE_600_PACKED 2, 8, "CMYKcmRkHP", {F36, F36, F36, F36, F36, F36, F36, F36, F36, F36}, \
+  {0x80, 0x80, 0x01, SLOTS9(0x24, 0x00, 0x06), 0x24, 0x00, 0x06, 0x00, 0x00, 0x00}
+#define TABLE(n) pro10_lut_##n, pro10_black_##n, pro10_top_##n
+#define MEDIA(name, c, q, tray, l, P, mode, table, art30, bl) \
+  {name, c, q, tray, l, P, mode, TABLE(table), art30, bl}
 
-/* Glossy II, Standard: 600 dpi, 4-bit dots, the Chroma Optimizer packed. Canon mixes
-   only the two levels around each amount, as the threshold dither does; it never
-   sends a packed level above 4, and 4-bit levels above 8 only on matte k. */
-static const pro10_media_t GLOSSY_II = {
-  "Photo Paper Plus Glossy II", 0x1d, 0x23, 0x32, 2, 8, "CMYKcmRkHP",
-  {F4, F4, F4, F4, F4, F4, F4, F4, F4, F36}, {8, 8, 8, 8, 8, 8, 8, 8, 8, 4},
-  {0x80, 0x80, 0x01, SLOTS9(0x04, 0x00, 0x10), 0x24, 0x00, 0x06, 0x00, 0x00, 0x00},
-  pro10_lut_glossy2, pro10_black_glossy2};
+/* Each paper's mode as Canon's driver 1.06 sends it, the same on every size
+   (batch 02 parts D and G): ESC (c media and quality, ESC (l tray and media, ESC (P
+   media, the mode, the colour table (from the part G colour cubes; papers whose
+   rasters Canon makes identical share one). Canon picks High itself for the papers
+   with 0x03 here (but Glossy II and the HIGH entries, which are the user's choice),
+   and the manual feed slot for Museum Etching and Canvas. On Pro Platinum and plain
+   paper High changes only the quality byte: the printer makes the extra passes. */
+static const pro10_media_t
+  PLAIN = MEDIA("Plain Paper", 0x00, 0x02, 0x34, 0x00, 0x00, MODE_600_PACKED, plain, 0, 0),
+  PLAIN_HIGH = MEDIA("Plain Paper", 0x00, 0x03, 0x34, 0x00, 0x00, MODE_600_PACKED, plain, 0, 0),
+  GLOSSY_II = MEDIA("Photo Paper Plus Glossy II", 0x1d, 0x02, 0x34, 0x23, 0x32, MODE_600, glossy2, 0, 1),
+  GLOSSY_II_HIGH = MEDIA("Photo Paper Plus Glossy II", 0x1d, 0x03, 0x34, 0x23, 0x32, MODE_1200,
+                         glossy2_high, 0, 1),
+  PRO_PLATINUM_N = MEDIA("Photo Paper Pro Platinum N", 0x1e, 0x02, 0x34, 0x24, 0x43, MODE_1200,
+                         proplatn, 0, 0),
+  PRO_PLATINUM = MEDIA("Photo Paper Pro Platinum", 0x1e, 0x02, 0x34, 0x24, 0x33, MODE_1200, proplat, 0, 1),
+  PRO_PLATINUM_HIGH = MEDIA("Photo Paper Pro Platinum", 0x1e, 0x03, 0x34, 0x24, 0x33, MODE_1200,
+                            proplat, 0, 1),
+  LUSTER = MEDIA("Photo Paper Pro Luster", 0x25, 0x02, 0x34, 0x28, 0x3f, MODE_600, luster, 0, 1),
+  SEMI_GLOSS = MEDIA("Photo Paper Plus Semi-gloss", 0x1a, 0x02, 0x34, 0x1f, 0x2a, MODE_600, luster, 0, 1),
+  MATTE = MEDIA("Matte Photo Paper", 0x0a, 0x02, 0x34, 0x10, 0x1c, MODE_600, matte, 0, 1),
+  OTHER_GLOSSY_WIDE = MEDIA("Other Glossy Paper (Wide Margins)", 0x23, 0x03, 0x34, 0x2c, 0x40, MODE_1200,
+                            otherglossy, 1, 0),
+  OTHER_GLOSSY = MEDIA("Other Glossy Paper", 0x24, 0x03, 0x34, 0x2d, 0x3d, MODE_1200, otherglossy, 0, 0),
+  MUSEUM_ETCHING = MEDIA("Fine Art Museum Etching", 0x14, 0x02, 0x36, 0x19, 0x31, MODE_600,
+                         museumetching, 1, 0),
+  OTHER_FINE_ART_1 = MEDIA("Other Fine Art Paper 1", 0x21, 0x03, 0x34, 0x2a, 0x3a, MODE_600,
+                           museumetching, 1, 0),
+  OTHER_FINE_ART_2 = MEDIA("Other Fine Art Paper 2", 0x22, 0x03, 0x34, 0x2b, 0x3b, MODE_600, canvas, 1, 0),
+  CANVAS = MEDIA("Canvas", 0x19, 0x03, 0x36, 0x1e, 0x2d, MODE_600, canvas, 1, 0);
 
-/* The Media Type choices: Canon's papers, and Hawk's Tune (Pro Platinum mode with
-   the Hawk's Tune colours, for budget glossy paper). */
+/* The Media Type choices, in Canon's menu order: Canon's papers, and Hawk's Tune
+   (Pro Platinum mode with the Hawk's Tune colours, for budget glossy paper). */
 typedef struct {
   const char *keyword;          /* letters and digits of the PPD keyword, lower case */
-  const pro10_media_t *media;
+  const pro10_media_t *std, *high;   /* high: NULL when only Standard is captured */
   int hawk;
 } pro10_paper_t;
 
 static const pro10_paper_t PAPERS[] = {
-  {"photoproplat", &PRO_PLATINUM, 0},
-  {"hawkstune", &PRO_PLATINUM, 1},
-  {"photoplusgloss2", &GLOSSY_II, 0},
+  {"plain", &PLAIN, &PLAIN_HIGH, 0},
+  {"photoplusgloss2", &GLOSSY_II, &GLOSSY_II_HIGH, 0},
+  {"photoproplatn", &PRO_PLATINUM_N, NULL, 0},
+  {"photoproplat", &PRO_PLATINUM, &PRO_PLATINUM_HIGH, 0},
+  {"photoproluster", &LUSTER, NULL, 0},
+  {"photoprosemigloss", &SEMI_GLOSS, NULL, 0},
+  {"photopapermatte", &MATTE, NULL, 0},
+  {"otherglossywide", &OTHER_GLOSSY_WIDE, &OTHER_GLOSSY_WIDE, 0},
+  {"otherglossy", &OTHER_GLOSSY, &OTHER_GLOSSY, 0},
+  {"fineartmuseumetching", &MUSEUM_ETCHING, NULL, 0},
+  {"fineartother1", &OTHER_FINE_ART_1, &OTHER_FINE_ART_1, 0},
+  {"fineartother2", &OTHER_FINE_ART_2, &OTHER_FINE_ART_2, 0},
+  {"canvas", &CANVAS, &CANVAS, 0},
+  {"hawkstune", &PRO_PLATINUM, &PRO_PLATINUM_HIGH, 1},
 };
+#define NPAPERS ((int)(sizeof PAPERS / sizeof *PAPERS))
+
+static const pro10_paper_t *paper_by_keyword(const char *k)
+{
+  for (int i = 0; i < NPAPERS; i++)
+    if (!strcmp(k, PAPERS[i].keyword))
+      return &PAPERS[i];
+  return NULL;
+}
 
 /* Where the printer puts ink, in 1/600 in from the paper's top left corner. */
 typedef struct {
@@ -229,7 +286,7 @@ static void job_start(void)
 static void page_start(const pro10_size_t *s, const pro10_media_t *m, const geom_t *g)
 {
   unsigned char p[46];
-  unsigned char c[3] = {0x30, m->c_media, 0x02};           /* colour, media, standard */
+  unsigned char c[3] = {0x30, m->c_media, m->quality};     /* colour, media, quality */
 
   out("\x1b(b\x01\x00\x01", 6);                            /* compression on */
   out("\x1b(c\x03\x00", 5);
@@ -260,10 +317,12 @@ static void page_start(const pro10_size_t *s, const pro10_media_t *m, const geom
   unsigned char P[9] = {0x00, s->size_code, 0x00, m->P_media, 0x01, 0x00, 0x01, 0x00, 0xff};
   out("\x1b(P\x09\x00", 5);
   out(P, sizeof P);
-  unsigned char l[3] = {0x34, m->l_media, 0x00};           /* rear tray, media */
+  unsigned char l[3] = {m->tray, m->l_media, 0x00};        /* tray, media */
   out("\x1b(l\x03\x00", 5);
   out(l, 3);
   out("\x1b(q\x01\x00\x01", 6);
+  if (m->tray == 0x36)
+    out("\x1b(r\x01\x00\x69", 6);                        /* manual feed slot */
   out("\x1b(I\x01\x00\x01", 6);                            /* multi-raster */
   unsigned char J = (unsigned char)m->lines;
   out("\x1b(J\x01\x00", 5);                                 /* lines per block */
@@ -426,11 +485,8 @@ static const pro10_paper_t *paper_named(const char *name, const char *v)
       buf[j++] = tolower((unsigned char)*c);
   buf[j] = 0;
   if (!strcmp(name, "Profile"))
-    return !strcmp(buf, "hawkstune") ? &PAPERS[1] : !strcmp(buf, "canon") ? &PAPERS[0] : NULL;
-  for (size_t i = 0; i < sizeof PAPERS / sizeof *PAPERS; i++)
-    if (!strcmp(buf, PAPERS[i].keyword))
-      return &PAPERS[i];
-  return NULL;
+    return paper_by_keyword(!strcmp(buf, "canon") ? "photoproplat" : !strcmp(buf, "hawkstune") ? buf : "");
+  return paper_by_keyword(buf);
 }
 
 static const pro10_paper_t *paper_or_warn(const char *name, const char *v)
@@ -439,7 +495,7 @@ static const pro10_paper_t *paper_or_warn(const char *name, const char *v)
   if (!p)
     fprintf(stderr, "WARNING: rastertopro10: unknown %s \"%s\", using Photo Paper Pro Platinum "
             "with Canon colours\n", name, v);
-  return p ? p : &PAPERS[0];
+  return p ? p : paper_by_keyword("photoproplat");
 }
 
 static int ppd_default(const char *keyword, char *val, size_t size)  /* *DefaultKeyword: val */
@@ -461,11 +517,18 @@ static int ppd_default(const char *keyword, char *val, size_t size)  /* *Default
   return found;
 }
 
-static const pro10_paper_t *choose_paper(const char *options)
+/* High from cupsPrintQuality=High (CUPS sets it from IPP print-quality 5) or
+   print-quality=5, else the PPD's default; Normal (and Draft) are Standard. */
+static int quality_high(const char *v)
+{
+  return !strcasecmp(v, "High") || !strcmp(v, "5");
+}
+
+static const pro10_media_t *choose_media(const char *options, int *hawk)
 {
   cups_option_t *opts = NULL;
   int n = cupsParseOptions(options, 0, &opts);
-  const pro10_paper_t *paper = &PAPERS[0];
+  const pro10_paper_t *paper = paper_by_keyword("photoproplat");
   const char *v;
   char def[256];
   if ((v = cupsGetOption("Profile", n, opts)))
@@ -476,8 +539,17 @@ static const pro10_paper_t *choose_paper(const char *options)
     paper = paper_or_warn("Profile", def);
   else if (ppd_default("MediaType", def, sizeof def))      /* the queue's default */
     paper = paper_or_warn("MediaType", def);
+  int high = 0;
+  if ((v = cupsGetOption("cupsPrintQuality", n, opts)) || (v = cupsGetOption("print-quality", n, opts)))
+    high = quality_high(v);
+  else if (ppd_default("cupsPrintQuality", def, sizeof def))
+    high = quality_high(def);
   cupsFreeOptions(n, opts);
-  return paper;
+  *hawk = paper->hawk;
+  if (high && !paper->high)
+    fprintf(stderr, "INFO: rastertopro10: %s prints at Standard quality only (High is not "
+            "captured from Canon's driver yet)\n", paper->std->name);
+  return high && paper->high ? paper->high : paper->std;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -552,11 +624,10 @@ static int pack_line(const unsigned char *lvl, int n, int fmt, unsigned char *ou
   return len;
 }
 
-static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pro10_paper_t *paper)
+static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pro10_media_t *m, int hawk)
 {
   const pro10_size_t *s = find_size(h);
-  const pro10_media_t *m = paper->media;
-  int hawk = paper->hawk, nch = (int)strlen(m->channels), ud = m->u_dot, lines = m->lines;
+  int nch = (int)strlen(m->channels), ud = m->u_dot, lines = m->lines;
   if (!s) {
     char list[512] = "";
     for (int i = 0; i < NSIZES; i++)
@@ -574,9 +645,24 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pr
   }
   int W = h->cupsWidth, H = h->cupsHeight;
   int borderless = wants_borderless(h);
+  int art30 = strlen(s->name) > 6 && !strcmp(s->name + strlen(s->name) - 6, ".Art30");
+  if (m->art30 && !art30) {
+    char list[256] = "";
+    for (int i = 0; i < NSIZES; i++)
+      if (strstr(SIZES[i].name, ".Art30"))
+        snprintf(list + strlen(list), sizeof list - strlen(list), "%s%s", list[0] ? ", " : "", SIZES[i].name);
+    fprintf(stderr, "ERROR: rastertopro10: %s prints only on the Art Paper Margin 30 sizes "
+            "(%s), as in Canon's driver; page size %s\n", m->name, list, s->name);
+    return -1;
+  }
   if (borderless && !s->bl_bottom) {
     fprintf(stderr, "WARNING: rastertopro10: %s has no borderless mode (Canon's driver offers "
             "none), printing with borders\n", s->name);
+    borderless = 0;
+  }
+  if (borderless && !m->borderless) {
+    fprintf(stderr, "WARNING: rastertopro10: no borderless mode on %s (Canon's driver offers "
+            "none, or it is not captured), printing with borders\n", m->name);
     borderless = 0;
   }
   fprintf(stderr, "INFO: Canon PRO-10, paper size %s%s\n", s->name, borderless ? ", borderless" : "");
@@ -613,7 +699,7 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pr
   int lut_of[MAXCHAN], oy[MAXCHAN], ox[MAXCHAN];           /* ESC (L channel -> table ink */
   for (int c = 0; c < nch; c++) {
     const char *p = strchr(PRO10_LUT_CHANNELS, m->channels[c]);
-    lut_of[c] = p ? (int)(p - PRO10_LUT_CHANNELS) : -1;    /* K: not used on glossy */
+    lut_of[c] = p ? (int)(p - PRO10_LUT_CHANNELS) : -1;
     int k = (int)(strchr(ALL_CHANNELS, m->channels[c]) - ALL_CHANNELS);
     oy[c] = (37 * k) % 128;                                /* pro10re.color.OFFSETS */
     ox[c] = (71 * k + 19) % 128;
@@ -640,7 +726,7 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pr
         have = 1;
       }
       for (int c = 0; c < nch; c++) {
-        int ink = lut_of[c], any = 0, top = m->top[c];
+        int ink = lut_of[c], any = 0, top = ink >= 0 ? m->top[ink] : 0;
         if (valid && ink >= 0) {
           const float *trow = noise + ((Y - oy[c]) & 127) * 128;   /* tile rolled by (oy, ox) */
           const float *a = amt + (long)ink * W;
@@ -720,9 +806,13 @@ int main(int argc, char *argv[])
     hawk_levels[i] = (float)(255.0 * i / (PRO10_HAWK_N - 1));
   for (int i = 0; i < 128 * 128; i++)
     noise[i] = ((float)pro10_noise[i] + 0.5f) / 16384.0f;
-  const pro10_paper_t *paper = choose_paper(argv[5]);
-  fprintf(stderr, "INFO: Canon PRO-10, %s, colour profile %s\n", paper->media->name,
-          paper->hawk ? "Hawk's Tune" : "Canon");
+  int hawk;
+  const pro10_media_t *media = choose_media(argv[5], &hawk);
+  fprintf(stderr, "INFO: Canon PRO-10, %s, %s quality, colour profile %s\n", media->name,
+          media->quality == 0x03 ? "High" : "Standard", hawk ? "Hawk's Tune" : "Canon");
+  if (media->tray == 0x36)
+    fputs("INFO: Canon PRO-10: load the paper in the manual feed slot (Canon's driver feeds "
+          "this paper from there)\n", stderr);
 
   cups_raster_t *ras = cupsRasterOpen(fd, CUPS_RASTER_READ);
   cups_page_header2_t h;
@@ -732,7 +822,7 @@ int main(int argc, char *argv[])
       job_start();
     pages++;
     fprintf(stderr, "INFO: Printing page %d\n", pages);
-    if (print_page(ras, &h, paper) < 0) {
+    if (print_page(ras, &h, media, hawk) < 0) {
       status = 1;
       break;
     }

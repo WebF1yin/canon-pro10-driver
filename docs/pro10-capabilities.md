@@ -70,23 +70,23 @@ when the paper was picked (quality, size, paper source).
 
 | Menu | Media type | Borderless | Margins | Driver's own choices | Captured |
 |---|---|---|---|---|---|
-| | Plain Paper | no | standard | | Letter; ramps, primaries |
-| Photo Papers | Photo Paper Plus Glossy II | yes | standard | | most sizes; 4x6 colour cube |
+| | Plain Paper | no | standard | | Letter; ramps, primaries; 4x6 colour cube |
+| Photo Papers | Photo Paper Plus Glossy II | yes | standard | | most sizes; 4x6 colour cube, Standard and High |
 | | Photo Paper Pro Platinum N | ? | standard | | Letter; Letter colour cube |
 | | Photo Paper Pro Platinum | yes | standard | | every size; 4x6 colour cube |
 | | Photo Paper Pro Crystal Grade | ? | standard | High | Letter |
-| | Photo Paper Pro Luster | yes | standard | | Letter, 4x6 |
+| | Photo Paper Pro Luster | yes | standard | | Letter, 4x6; 4x6 colour cube |
 | | Photo Paper Plus Semi-gloss | yes | standard | | Letter, 4x6 |
-| | Matte Photo Paper | yes | standard | | Letter; 4x6 ramps |
-| | Other Glossy Paper (Wide Margins) | no | 30 mm | High, Art 30 size | Letter |
-| | Other Glossy Paper | ? | standard | High | Letter |
-| Fine Art Papers | Fine Art "Museum Etching" | no | 30 mm | Art 30 size, manual feed | Letter |
-| | Photo Paper Pro Premium Matte | no | 30 mm | High, Art 30 size, manual feed | Letter |
-| | Premium Fine Art Smooth | no | 30 mm | High, Art 30 size, manual feed | Letter |
+| | Matte Photo Paper | yes | standard | | Letter; 4x6 ramps; 4x6 colour cube |
+| | Other Glossy Paper (Wide Margins) | no | 30 mm | High, Art 30 size | Letter; Art 30 colour cube |
+| | Other Glossy Paper | ? | standard | High | Letter; 4x6 colour cube |
+| Fine Art Papers | Fine Art "Museum Etching" | no | 30 mm | Art 30 size, manual feed | Letter; Art 30 colour cube |
+| | Photo Paper Pro Premium Matte | no | 30 mm | High, Art 30 size, manual feed | Letter; Art 30 colour cube |
+| | Premium Fine Art Smooth | no | 30 mm | High, Art 30 size, manual feed | Letter; Art 30 colour cube |
 | | Premium Fine Art Rough | no | 30 mm | High, Art 30 size, manual feed | Letter |
 | | Other Fine Art Paper 1 | no | 30 mm | High, Art 30 size | Letter |
 | | Other Fine Art Paper 2 | no | 30 mm | High, Art 30 size | Letter |
-| | Canvas | no | 30 mm | High, Art 30 size, manual feed | Letter |
+| | Canvas | no | 30 mm | High, Art 30 size, manual feed | Letter; Art 30 colour cube |
 | Hagaki | Hagaki A, Ink Jet Hagaki, Hagaki | ? | standard | | Hagaki |
 | Other Papers | Printable disc (recommended), (others) | no | disc | disc tray | disc |
 
@@ -99,12 +99,15 @@ At Standard quality the photo papers other than Pro Platinum print at 600 dpi wi
 4-bit inks and the Chroma Optimizer in the packed `24 00 06` code (decoded: see
 [protocol/README.md](protocol/README.md)).
 
-**Driver now:** three Media Type choices: Photo Paper Pro Platinum (Canon's colours,
-1200 dpi), Photo Paper Plus Glossy II (Canon's Standard mode for it: 600 dpi, ESC (c
-`30 1d 02`, (P media `32`, (l `34 23 00`, its own ink table from
-`rgb_cube9__glossy2__std__a`) and "Budget glossy - Hawk's Tune" (Pro Platinum mode,
-lighter, less ink). **Planned:** the other media types from batch 02 part D, each once
-its colour cube (part G) is captured.
+**Driver now (0.4):** 13 of Canon's media types, each with the setup bytes Canon
+sends for it (ESC (c, (l, (P, (t, the manual feed ESC (r `69`) and Canon's ink
+amounts from its part G colour cube (`data/canon_<paper>_cube9.npz`): Plain, Plus
+Glossy II (Standard and High), Pro Platinum N, Pro Platinum (Standard and High), Pro
+Luster, Plus Semi-gloss, Matte, both Other Glossy, Museum Etching, Other Fine Art 1
+and 2, Canvas; plus "Budget glossy - Hawk's Tune" (Pro Platinum mode, lighter, less
+ink). Papers that share a raster in Canon's driver share a table. **Not yet:** Crystal
+Grade, Premium Matte and both Premium Fine Art (they need Canon's ESC (U block),
+Hagaki, discs, Fast.
 
 ## Inks and status
 

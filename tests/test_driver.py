@@ -117,6 +117,67 @@ def test_glossy2_4x6_matches_reference(filt):
     assert job.resolution == (600, 600) and str(job.formats_for()["P"]) == "4/6"
 
 
+CAP2 = ROOT / "captures/2026-12-21"
+# Part G papers: Canon's colour cube job as the template (its setup is the filter's),
+# the paper's table, the option, and the page: size (pt), whole-page offset (dots at
+# 1200 dpi), plane shape at 1200 dpi.
+PAGE_4X6 = ((288, 432), (140, 160), (6824, 4480))
+PAGE_ART30 = ((612, 792), (1416, 302), (10366, 9600))     # Letter, Art Paper Margin 30
+PART_G = {
+    "plain": ("Plain", "", "plain_std", "4x6", PAGE_4X6),
+    "luster": ("PhotoProLuster", "", "proluster_std", "4x6", PAGE_4X6),
+    "matte": ("PhotopaperMatte", "", "matte_std", "4x6", PAGE_4X6),
+    "glossy2_high": ("PhotoPlusGloss2", "cupsPrintQuality=High", "glossy2_high", "4x6", PAGE_4X6),
+    "otherglossy": ("OtherGlossy", "", "otherglossy_high", "4x6", PAGE_4X6),
+    "museumetching": ("FineArtMuseumEtching", "", "museumetching_std", "letter-art30", PAGE_ART30),
+    "canvas": ("Canvas", "", "canvas_high", "letter-art30", PAGE_ART30),
+}
+
+
+def paper_reference(img, paper, tpl):
+    """A part G paper: the table in dot levels at its resolution (drop units x 4 at
+    600 dpi), its highest levels, Canon's setup from the template."""
+    _, _, table, _, (_, offset, shape) = PART_G[paper]
+    path = ROOT / f"data/canon_{table}_cube9.npz"
+    d = np.load(path)
+    levels, chans, amount, black = color.load_lut(path)
+    dpi = int(d["dpi"])
+    units, step = (1200 / dpi) ** 2, 1200 // dpi
+    lut = (levels, chans, amount * units, black * units)
+    tops = dict(zip(chans, d["top"].tolist()))
+    planes = color.render(img, 4 // step, (offset[0] // step, offset[1] // step),
+                          (shape[0] // step, shape[1] // step), max_levels=tops, lut=lut)
+    return writer.build_job(tpl.read_bytes(), planes)
+
+
+def run_paper(filt, img, paper):
+    media, option, table, stem, (pt, _, _) = PART_G[paper]
+    tpl = CAP2 / f"rgb_cube9__{table.rsplit('_', 1)[0]}__{table.rsplit('_', 1)[1]}__{stem}.prn"
+    settime = tpl.read_bytes().split(b"SetTime=")[1][:14].decode()
+    env = dict(os.environ, PRO10_SETTIME=settime)
+    env.pop("PPD", None)
+    name = "Letter.Art30" if stem == "letter-art30" else ""
+    p = subprocess.run([str(filt), "1", "test", "test", "1", f"MediaType={media} {option}"],
+                       input=cupsraster.raster([(img, pt, None, name)] if name else [(img, pt)]),
+                       capture_output=True, env=env, check=True)
+    return p.stdout, tpl
+
+
+@pytest.mark.parametrize("paper", ["plain", "luster", "matte", "glossy2_high", "otherglossy"])
+def test_part_g_4x6_matches_reference(filt, paper):
+    img = make_image(seed=7)
+    got, tpl = run_paper(filt, img, paper)
+    assert got == paper_reference(img, paper, tpl)
+
+
+@pytest.mark.skipif(not os.environ.get("PRO10_SLOW"), reason="slow: set PRO10_SLOW=1")
+@pytest.mark.parametrize("paper", ["museumetching", "canvas"])
+def test_part_g_art30_matches_reference(filt, paper):
+    img = letter_image()
+    got, tpl = run_paper(filt, img, paper)
+    assert got == paper_reference(img, paper, tpl)
+
+
 def test_printable_area_raster(filt):
     """Ghostscript renders only the printable area and says where in cupsImagingBBox."""
     img = make_image()

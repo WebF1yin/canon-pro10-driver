@@ -1,9 +1,9 @@
 *PPD-Adobe: "4.3"
 *% SPDX-License-Identifier: GPL-2.0-or-later
 *% Canon PIXMA PRO-10: open CUPS driver (filter rastertopro10).
-*% Prints in Canon's "Photo Paper Pro Platinum" mode (1200 dpi, 10 inks), bordered or borderless.
+*% Prints in the modes Canon's driver uses for each paper, bordered or borderless.
 *FormatVersion: "4.3"
-*FileVersion: "0.3.0"
+*FileVersion: "0.4.0"
 *LanguageVersion: English
 *LanguageEncoding: ISOLatin1
 *PCFileName: "PRO10.PPD"
@@ -11,7 +11,7 @@
 *Product: "(PRO-10 series)"
 *ModelName: "Canon PIXMA PRO-10"
 *ShortNickName: "Canon PIXMA PRO-10 (open)"
-*NickName: "Canon PIXMA PRO-10, open driver 0.3"
+*NickName: "Canon PIXMA PRO-10, open driver 0.4"
 *1284DeviceID: "MFG:Canon;CMD:BJL,BJRaster3,IVEC;MDL:PRO-10 series;CLS:PRINTER;DES:Canon PRO-10 series;"
 *PSVersion: "(3010.000) 0"
 *LanguageLevel: "3"
@@ -186,11 +186,34 @@
 *OpenUI *MediaType/Media Type: PickOne
 *OrderDependency: 10 AnySetup *MediaType
 *DefaultMediaType: PhotoProPlat
-*% Hawk's Tune is a paper choice: Pro Platinum mode with lighter, less inky colours.
-*MediaType PhotoProPlat/Photo Paper Pro Platinum: "<</MediaType(PhotoProPlat)>>setpagedevice"
+*% Canon's papers in the order of Canon's menu. Other Glossy Paper (Wide Margins) and the
+*% fine-art papers print only on the Art Paper Margin 30 sizes; Museum Etching and Canvas
+*% feed from the manual feed slot. Hawk's Tune is Pro Platinum mode with lighter, less
+*% inky colours, for budget glossy paper.
+*MediaType Plain/Plain Paper: "<</MediaType(Plain)>>setpagedevice"
 *MediaType PhotoPlusGloss2/Photo Paper Plus Glossy II: "<</MediaType(PhotoPlusGloss2)>>setpagedevice"
+*MediaType PhotoProPlatN/Photo Paper Pro Platinum N: "<</MediaType(PhotoProPlatN)>>setpagedevice"
+*MediaType PhotoProPlat/Photo Paper Pro Platinum: "<</MediaType(PhotoProPlat)>>setpagedevice"
+*MediaType PhotoProLuster/Photo Paper Pro Luster: "<</MediaType(PhotoProLuster)>>setpagedevice"
+*MediaType PhotoProSemiGloss/Photo Paper Plus Semi-gloss: "<</MediaType(PhotoProSemiGloss)>>setpagedevice"
+*MediaType PhotopaperMatte/Matte Photo Paper: "<</MediaType(PhotopaperMatte)>>setpagedevice"
+*MediaType OtherGlossyWide/Other Glossy Paper (Wide Margins): "<</MediaType(OtherGlossyWide)>>setpagedevice"
+*MediaType OtherGlossy/Other Glossy Paper: "<</MediaType(OtherGlossy)>>setpagedevice"
+*MediaType FineArtMuseumEtching/Fine Art Museum Etching: "<</MediaType(FineArtMuseumEtching)>>setpagedevice"
+*MediaType FineArtOther1/Other Fine Art Paper 1: "<</MediaType(FineArtOther1)>>setpagedevice"
+*MediaType FineArtOther2/Other Fine Art Paper 2: "<</MediaType(FineArtOther2)>>setpagedevice"
+*MediaType Canvas/Canvas: "<</MediaType(Canvas)>>setpagedevice"
 *MediaType HawksTune/Budget glossy - Hawk's Tune (lighter, less ink): "<</MediaType(HawksTune)>>setpagedevice"
 *CloseUI: *MediaType
+
+*OpenUI *cupsPrintQuality/Print Quality: PickOne
+*OrderDependency: 10 AnySetup *cupsPrintQuality
+*DefaultcupsPrintQuality: Normal
+*% High: plain paper, Pro Platinum and Glossy II (its own 1200 dpi mode). The papers that
+*% Canon's driver prints only at High always print at High.
+*cupsPrintQuality Normal/Standard: ""
+*cupsPrintQuality High/High: ""
+*CloseUI: *cupsPrintQuality
 
 *OpenUI *ColorModel/Color Mode: PickOne
 *OrderDependency: 10 AnySetup *ColorModel

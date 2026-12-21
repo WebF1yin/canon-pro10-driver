@@ -24,12 +24,19 @@ units (level / 4, see planes_drops) so it compares with Pro Platinum directly; n
 CO refit needed (same paper size), exact black handled as above. P is packed
 (3 pixels of 6 levels per byte); its level is counted the same way.
 
-Usage:  uv run tools/canon_lut.py [CAPTURE.prn]
+The other papers (batch 02 part G, PAPER_CUBES) are read by measure_cube, which
+finds the chart anywhere on the page, at 600 or 1200 dpi. Their exact black is
+handled by fix_black where a gray ramp exists (Matte), else by black_from_cube.
+
+Usage:  uv run tools/canon_lut.py [CAPTURE.prn]      everything (a few minutes)
+        uv run tools/canon_lut.py --paper NAME ...   one paper's table
 Output: data/canon_proplat_std_cube9.npz (as measured, Letter, Pro Platinum N) and
         data/canon_proplat_std_4x6.npz (derived): levels (9,), channels (str),
         amount (9,9,9,nch) float32; lvl2 share of inked pixels at level >= 2;
         black (nch,) for exact (0,0,0) in the 4x6 table;
-        data/canon_glossy2_std_4x6.npz the same for Glossy II.
+        data/canon_glossy2_std_4x6.npz the same for Glossy II;
+        data/canon_<paper>_cube9.npz for each PAPER_CUBES entry and Pro Platinum N
+        (proplatn_std), with top (nch,) and dpi (see paper_table).
 """
 
 from __future__ import annotations
@@ -141,6 +148,81 @@ def extract_4x6_cube(media: str):
     return "".join(chans), amount
 
 
+def measure_cube(path: Path):
+    """Canon's table from an rgb_cube9 capture on any paper, page size and resolution.
+
+    The patch grid is found from the full-strength colour inks (blacks and CO also
+    print the page's text; Canon spreads the light inks into the gaps between
+    patches), so the chart may sit anywhere on the page. Channels are read one at a time
+    (a Letter page at 1200 dpi is 135 MB per channel). Returns (chans, amount
+    [9,9,9,nch] in drop units, {channel: top}, dpi): top is the highest dot level
+    the driver may send, Canon's highest on the chart but at least the format's
+    usual top (2 for 2-bit dots, 8 for 4-bit, 4 for the packed code).
+    """
+    job = stream.parse(path.read_bytes())
+    page, fm = job.pages[0], job.formats_for()
+    dpi = job.resolution[0]
+    chans = [c for c in job.channel_order if c in page.lines]
+    planes = lambda ch: stream.plane(page, ch, fm[ch])
+    mask = None
+    for ch in chans:
+        if ch in "CMRH":
+            a = planes(ch) > 0
+            if mask is None:
+                mask = a
+            else:
+                w = max(mask.shape[1], a.shape[1])
+                mask = np.pad(mask, ((0, 0), (0, w - mask.shape[1]))) | np.pad(a, ((0, 0), (0, w - a.shape[1])))
+    minlen = 50 * dpi // 1200
+    rows, cols = runs(mask.mean(1) > 0.02, minlen), runs(mask.mean(0) > 0.02, minlen)
+    del mask
+    n = len(LEVELS)
+    # The last rows (oranges, yellows) may have none of those inks, so not every row
+    # is detected. The grid is regular (make_rgb_cube9): number the rows found by the
+    # column pitch, fit their starts to a line, and place every row on it (on a page
+    # other than 4x6 the pitch is not a whole number of dots).
+    assert len(cols) == COLS, (path.name, len(cols))
+    pitch = (cols[-1][0] - cols[0][0]) / (COLS - 1)
+    size = int(round(np.median([e - b for b, e in cols])))
+    starts = np.array([b for b, _ in rows], float)
+    idx = np.round((starts - starts[0]) / pitch)
+    fit = np.polyfit(idx, starts, 1)
+    assert np.abs(np.polyval(fit, idx) - starts).max() <= 2, (path.name, "rows off the grid")
+    rows = [(int(round(np.polyval(fit, i))), int(round(np.polyval(fit, i))) + size)
+            for i in range(-(-n ** 3 // COLS))]
+    amount = np.zeros((n, n, n, len(chans)), np.float32)
+    tops = {}
+    scale = (dpi / 1200) ** 2                       # a 600 dpi level holds 4 drops
+    for j, ch in enumerate(chans):
+        a = planes(ch)
+        f = fm[ch]                                  # at least the format's usual top
+        usual = 4 if f.base == 6 else 2 if f.bits == 2 else 8
+        tops[ch] = max(usual, int(a[rows[0][0]:rows[-1][1], cols[0][0]:cols[-1][1]].max()))
+        for i in range(n ** 3):
+            (y0, y1), (x0, x1) = rows[i // COLS], cols[i % COLS]
+            my, mx = (y1 - y0) // 5, (x1 - x0) // 5
+            amount[i // (n * n), (i // n) % n, i % n, j] = a[y0 + my:y1 - my, x0 + mx:x1 - mx].mean() * scale
+        del a
+    return "".join(chans), amount, tops, dpi
+
+
+def black_from_cube(chans: str, amount: np.ndarray):
+    """Exact black kept apart, and node (0,0,0) estimated, for papers with no gray ramp
+    captured (fix_black uses the ramp). Canon prints exact black with one black ink
+    but near-black as a rich black, so the measured node would make 0..32 interpolate
+    wrongly. The rule is fitted on the three papers that do have a ramp (Pro Platinum,
+    Glossy II, Matte; Canon's gray 13 and 26 then come out within 0.15 drop units of
+    total ink on average, against 0.25 for a straight extrapolation): the black ink
+    at 0.8 x exact black, gray and CO extrapolated from the 32 and 64 nodes, the
+    colour inks at half the 32 node."""
+    new = amount.copy()
+    black = amount[0, 0, 0].copy()
+    a32, a64 = amount[1, 1, 1], amount[2, 2, 2]
+    node = np.where([c in "HPQ" for c in chans], np.clip(2 * a32 - a64, 0, None), 0.5 * a32)
+    new[0, 0, 0] = np.where([c in "Kk" for c in chans], 0.8 * black, node)
+    return new, black
+
+
 def fix_black(chans: str, amount: np.ndarray, media: str):
     """Exact black kept apart; node (0,0,0) extrapolated from gray 26 -> 13 -> 0."""
     gray = {p[0][0]: p[1] for p in measure_4x6("gray_ramp", media) if len(set(p[0])) == 1}
@@ -178,11 +260,58 @@ def derive_4x6(levels, chans: str, amount: np.ndarray):
     return new, black, rms
 
 
+CUBES = ROOT / "captures/2026-12-21"
+# Canon's table per paper mode (batch 02 part G). Papers that send the same raster
+# (part D) share one: Luster for Semi-gloss, Museum Etching for Other Fine Art Paper 1,
+# Canvas for Other Fine Art Paper 2, Other Glossy for its Wide Margins version (the
+# two measure within 0.004), Premium Fine Art Smooth for Rough.
+PAPER_CUBES = {
+    "glossy2_high": "rgb_cube9__glossy2__high__4x6.prn",
+    "plain_std": "rgb_cube9__plain__std__4x6.prn",
+    "proluster_std": "rgb_cube9__proluster__std__4x6.prn",
+    "matte_std": "rgb_cube9__matte__std__4x6.prn",
+    "otherglossy_high": "rgb_cube9__otherglossy__high__4x6.prn",
+    "museumetching_std": "rgb_cube9__museumetching__std__letter-art30.prn",
+    "canvas_high": "rgb_cube9__canvas__high__letter-art30.prn",
+    "premiummatte_high": "rgb_cube9__premiummatte__high__letter-art30.prn",
+    "fasmooth_high": "rgb_cube9__fasmooth__high__letter-art30.prn",
+}
+RAMPS = {"matte_std": "matte"}          # papers with a 4x6 gray ramp (batch 01)
+
+
+def paper_table(name: str) -> Path:
+    """data/canon_<name>_cube9.npz: levels, channels, amount [9,9,9,nch] and black
+    (nch,) in drop units, top (nch,) dot levels, dpi."""
+    if name == "proplatn_std":          # the first exploratory Letter jobs: Pro Platinum N
+        d = np.load(ROOT / "data/canon_proplat_std_cube9.npz")
+        chans, amount = "".join(d["channels"]), d["amount"]
+        tops, dpi = {c: 2 for c in chans}, 1200
+    else:
+        chans, amount, tops, dpi = measure_cube(CUBES / PAPER_CUBES[name])
+    if name in RAMPS:
+        amount, black = fix_black(chans, amount, RAMPS[name])
+    else:
+        amount, black = black_from_cube(chans, amount)
+    amount[-1, -1, -1] = 0              # Canon puts no ink on paper outside the chart
+    out = ROOT / f"data/canon_{name}_cube9.npz"
+    np.savez_compressed(out, levels=np.array(LEVELS), channels=np.array(list(chans)),
+                        amount=amount.astype(np.float32), black=black.astype(np.float32),
+                        top=np.array([tops[c] for c in chans], np.uint8), dpi=dpi)
+    print(f"{name}: {chans} at {dpi} dpi, tops {tops} -> {out.relative_to(ROOT)}")
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("capture", nargs="?", type=Path, default=CAPTURE)
+    ap.add_argument("--paper", action="append", choices=[*PAPER_CUBES, "proplatn_std"],
+                    help="build only this paper's table (repeatable)")
     ns = ap.parse_args()
+    if ns.paper:
+        for name in ns.paper:
+            paper_table(name)
+        return
     chans, amount, lvl2, res, rows, cols = extract(ns.capture)
     out = ROOT / "data/canon_proplat_std_cube9.npz"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -214,6 +343,8 @@ def main() -> None:
                       ("gray192", (192,) * 3), ("gray128", (128,) * 3), ("gray64", (64,) * 3),
                       ("skin", (224, 160, 128))]:
         show(name, *rgb)
+    for name in ["proplatn_std", *PAPER_CUBES]:
+        paper_table(name)
 
 
 if __name__ == "__main__":

@@ -5,9 +5,9 @@
 #
 #   sudo ./install.sh                       install the driver only
 #   sudo ./install.sh --queue PRO-10 [--uri URI] [--media HawksTune]
-#                                           ... and add a queue (URI found if left out),
-#                                           default paper PhotoProPlat, PhotoPlusGloss2
-#                                           or HawksTune
+#                                           ... and add a queue (URI found if left out);
+#                                           --media: its default paper, a Media Type
+#                                           keyword (PhotoProPlat if left out)
 #   ./install.sh --find                     list PRO-10 printers CUPS can see
 #
 # Needs a C compiler and the CUPS development headers.
@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --queue) queue=${2:?--queue needs a name}; shift 2 ;;
     --uri) uri=${2:?--uri needs a device URI}; shift 2 ;;
-    --media) media=${2:?--media needs PhotoProPlat, PhotoPlusGloss2 or HawksTune}; shift 2 ;;
+    --media) media=${2:?--media needs a Media Type keyword, such as PhotoProPlat}; shift 2 ;;
     --profile) case ${2:?--profile needs Canon or HawksTune} in        # older name
                  Canon) media=PhotoProPlat ;; *) media=$2 ;; esac; shift 2 ;;
     --find) find=1; shift ;;
@@ -29,8 +29,10 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; usage 1 ;;
   esac
 done
-case $media in PhotoProPlat|PhotoPlusGloss2|HawksTune) ;;
-  *) echo "--media must be PhotoProPlat, PhotoPlusGloss2 or HawksTune" >&2; exit 1 ;; esac
+medias="Plain PhotoPlusGloss2 PhotoProPlatN PhotoProPlat PhotoProLuster PhotoProSemiGloss PhotopaperMatte
+  OtherGlossyWide OtherGlossy FineArtMuseumEtching FineArtOther1 FineArtOther2 Canvas HawksTune"
+case " $(echo $medias) " in *" $media "*) ;;
+  *) echo "--media must be one of: $medias" >&2; exit 1 ;; esac
 
 find_printers() {
   # Network (dnssd, ipp) and USB devices whose name says PRO-10.
