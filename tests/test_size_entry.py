@@ -45,3 +45,15 @@ def test_table_match_picks_its_own_table():
         assert fit[name] == (0.0, 0.0)
         other = fit["letter" if name == "4x6" else "4x6"]
         assert other[1] > 0.03
+
+
+def test_patches_found_on_part_a_captures():
+    """Batch 02 part A: the chart at actual size, turned on landscape paper, and
+    shrunk by Canon's "(Scaled)" sizes. White patch blank, black patch mostly k."""
+    cap = ROOT / "captures/2026-12-21"
+    for name, turn, scale in [("letter", 0, 1.0), ("hagaki2", 270, 1.0), ("a2-scaled", 0, 0.224)]:
+        chans, amount, place = size_entry.patches(cap / f"sizes__glossy2__std__{name}.prn")
+        assert place["turn"] == turn and abs(place["scale"] - scale) < 0.015, (name, place)
+        assert amount[26].sum() == 0, name                                   # white
+        assert amount[0, chans.index("k")] > 1 and amount[0].argmax() == chans.index("k"), name
+        assert all(amount[i].sum() > 0.5 for i in range(33) if i != 26), name

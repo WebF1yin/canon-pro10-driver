@@ -25,11 +25,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from canon_lut import planes_drops, runs  # noqa: E402
+from canon_lut import planes_drops  # noqa: E402
 from pro10re import color, stream  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "captures/2026-12-20/primaries__proplat__std__a.prn"   # what the driver sends
+GLOSSY2_TABLES = {"glossy2_4x6": ROOT / "data/canon_glossy2_std_4x6.npz"}  # ESC (c 1d: no C table yet
 TABLES = {"4x6": ROOT / "data/canon_proplat_std_4x6.npz",
           "letter": ROOT / "data/canon_proplat_std_cube9.npz"}
 
@@ -42,13 +43,18 @@ KNOWN = [  # keyword, text, width mm, height mm
     ("14x17", "14 x 17 in", 355.6, 431.8), ("A5", "A5", 148, 210), ("A4", "A4", 210, 297),
     ("A3", "A3", 297, 420), ("SuperB", "A3+, 13 x 19 in", 329, 483),
     ("B5", "B5 (JIS)", 182, 257), ("B4", "B4 (JIS)", 257, 364),
+    ("Postcard", "Hagaki, 100 x 148 mm", 100, 148),
+    ("DoublePostcardRotated", "Hagaki 2, 200 x 148 mm", 200, 148),
 ]
 
 # testimages make_sizes: 33 patches on the 9-level table's nodes, 6 columns.
 NODES = [(r, g, b) for r in (0, 128, 255) for g in (0, 128, 255) for b in (0, 128, 255)] \
     + [(v, v, v) for v in (32, 64, 96, 160, 192, 224)]
 COLS = 6
-GRID_INKS = "CMYcmRH"       # locate the grid without k, P, Q (they also print browser text)
+CHART_W, CHART_H, MARK = 1050, 1500, 36          # chart pixels; ink starts 36 px in (corner marks)
+PATCH, PATCH_GAP = 75, 15
+PATCH_X0, PATCH_Y0 = (CHART_W - (COLS * PATCH + (COLS - 1) * PATCH_GAP)) // 2, \
+    (CHART_H - (COLS * PATCH + (COLS - 1) * PATCH_GAP)) // 2
 
 
 def setup(path: Path) -> dict[str, bytes]:
@@ -88,35 +94,64 @@ def differences(cmds: dict[str, bytes], ref: dict[str, bytes]) -> list[str]:
     return out
 
 
-def patches(path: Path) -> tuple[str, np.ndarray]:
-    """Ink on each of the 33 patches, in drop units: (channels, amount[33, nch])."""
+def patches(path: Path) -> tuple[str, np.ndarray, dict]:
+    """Ink on each of the 33 patches, in drop units: (channels, amount[33, nch], placement).
+
+    The chart is found from its corner marks: all ink lies within them, so the ink's
+    bounding box gives position and scale (Edge's "scaled" sizes shrink the chart).
+    Landscape papers turn it; the turn that leaves the white patch and the three
+    empty grid cells blank wins."""
     job, P = planes_drops(path)
     chans = "".join(c for c in job.channel_order if c in P)
-    ink = np.zeros_like(next(iter(P.values())), bool)
-    for c in GRID_INKS:
-        if c in P:
-            ink |= P[c] > 0
-    dots = job.resolution[0] / 300                         # dots per chart pixel at actual size
-    rows = runs(ink.mean(1) > 0.01, int(40 * dots))
-    cols = runs(ink.mean(0) > 0.01, int(40 * dots))
-    if len(rows) != 6 or len(cols) != COLS:
-        raise SystemExit(f"{path.name}: found {len(rows)} x {len(cols)} patch rows x columns, "
-                         "not 6 x 6: is this the sizes chart?")
+    H = max(p.shape[0] for p in P.values())
+    W = max(p.shape[1] for p in P.values())
+    P = {c: np.pad(p, ((0, H - p.shape[0]), (0, W - p.shape[1]))) for c, p in P.items()}
+    total = sum(P.values())
+    ys, xs = np.nonzero(total)
+    if not len(xs):
+        raise SystemExit(f"{path.name}: no ink")
+    x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+    cw, ch, m = CHART_W, CHART_H, MARK
+    best = None
+    for turn in range(4):
+        fw, fh = (cw, ch) if turn % 2 == 0 else (ch, cw)       # chart frame after the turn
+        sx, sy = (x1 - x0) / (fw - 1 - 2 * m), (y1 - y0) / (fh - 1 - 2 * m)
+
+        def to_dots(x, y):
+            rx, ry = [(x, y), (ch - 1 - y, x), (cw - 1 - x, ch - 1 - y), (y, cw - 1 - x)][turn]
+            return x0 + (rx - m) * sx, y0 + (ry - m) * sy
+
+        boxes = []
+        for i in range(COLS * COLS):
+            px = PATCH_X0 + (i % COLS) * (PATCH + PATCH_GAP)
+            py = PATCH_Y0 + (i // COLS) * (PATCH + PATCH_GAP)
+            a, b = to_dots(px + PATCH * 0.2, py + PATCH * 0.2)
+            c, d = to_dots(px + PATCH * 0.8, py + PATCH * 0.8)
+            xa, xb, ya, yb = (int(round(v)) for v in (min(a, c), max(a, c), min(b, d), max(b, d)))
+            boxes.append((ya, yb, xa, xb))
+        mean = np.array([total[ya:yb, xa:xb].mean() if yb > ya and xb > xa else 0 for ya, yb, xa, xb in boxes])
+        blank = [26, 33, 34, 35]                                 # white patch, empty cells
+        inked = [i for i in range(len(NODES)) if i not in blank]
+        score = mean[inked].min() - mean[blank].max()
+        if best is None or score > best[0]:
+            best = (score, turn, boxes, (sx + sy) / 2 / (job.resolution[0] / 300))
+    score, turn, boxes, scale = best
+    if score <= 0:
+        raise SystemExit(f"{path.name}: can't find the 33 patches: is this the sizes chart?")
     amount = np.zeros((len(NODES), len(chans)), np.float32)
     for i in range(len(NODES)):
-        (y0, y1), (x0, x1) = rows[i // COLS], cols[i % COLS]
-        my, mx = (y1 - y0) // 5, (x1 - x0) // 5
-        amount[i] = [P[c][y0 + my:y1 - my, x0 + mx:x1 - mx].mean() for c in chans]
-    return chans, amount
+        ya, yb, xa, xb = boxes[i]
+        amount[i] = [P[c][ya:yb, xa:xb].mean() for c in chans]
+    return chans, amount, {"turn": turn * 90, "scale": scale}
 
 
-def match_table(chans: str, amount: np.ndarray) -> dict[str, tuple[float, float]]:
+def match_table(chans: str, amount: np.ndarray, tables=None) -> dict[str, tuple[float, float]]:
     """RMS difference (drop units) to each table: (colour inks, Chroma Optimizer P+Q).
     The exact black patch is left out: Canon prints it as k only (tables keep it apart)."""
     rgb = np.array(NODES[1:], np.float32)
     got = amount[1:]
     out = {}
-    for name, path in TABLES.items():
+    for name, path in (tables or TABLES).items():
         levels, tchans, table, _ = color.load_lut(path)
         pred = color.tetra(rgb, levels, table)
         idx = [(chans.index(c), tchans.index(c)) for c in tchans if c in chans]
@@ -177,14 +212,19 @@ def main() -> int:
         for d in differences(b_cmds, ref):
             print("  DIFFERS (borderless):", d)
 
-    chans, amount = patches(ns.bordered)
-    fit = match_table(chans, amount)
+    chans, amount, place = patches(ns.bordered)
+    if place["turn"] or abs(place["scale"] - 1) > 0.03:
+        print(f"chart turned {place['turn']} deg, scale {place['scale']:.3f}")
+    glossy2 = a_cmds["c"][1] == 0x1d
+    fit = match_table(chans, amount, GLOSSY2_TABLES if glossy2 else TABLES)
     for name, (col, co) in fit.items():
         print(f"table {name:6s}: rms colour inks {col:.3f}, Chroma Optimizer {co:.3f} (drop units)")
     best = min(fit, key=lambda k: sum(fit[k]))
     if sum(fit[best]) > 0.15:
         print("  neither table fits well: this size needs its own table (rgb_cube9 on this size)")
 
+    if glossy2:
+        print("  (Plus Glossy II: the driver has no writer or table for it yet; the line below is for reference)")
     print("\n/* driver/src/rastertopro10.c, SIZES */")
     print(f'  {{"{kw}", {w_pt}, {h_pt}, {a["paper_w"]}, {a["paper_h"]}, 0x{a["size_code"]:02x}, '
           f'0x{a["media_code"]:02x}, 0x{a["byte7"]:02x}, {a["left"]}, {a["right"]}, {a["top"]}, '
