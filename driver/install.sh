@@ -123,6 +123,7 @@ else
 
 Done. To add the printer: open your system's printer settings (or the CUPS page,
 http://localhost:631), add the PRO-10, and choose the driver
-"Canon PIXMA PRO-10, open driver".
+"Canon PIXMA PRO-10, open driver". (KDE lists it as "PPD File", after
+"IPP Everywhere" and "Driverless".)
 EOF
 fi

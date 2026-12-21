@@ -24,7 +24,7 @@ firmware 1.110) is quoted as **IPP**.
   (batch 02 part A), and 14x17 has been fed from the rear tray in practice. The Linux
   driver does what Canon's driver does.
 
-**Driver now (0.5):** every size Canon's driver offers, with Canon's page setup, from the
+**Driver now (0.6):** every size Canon's driver offers, with Canon's page setup, from the
 rear tray (14x17 included); the manual feed slot for the papers Canon feeds from there
 (Museum Etching, Canvas, and, extrapolated, Premium Matte and Premium Fine Art Smooth and
 Rough). **Custom sizes** from 3.5 x 5 in to 14 x 26.61 in (PPD `*CustomPageSize`,
@@ -63,7 +63,7 @@ Letter up), not Canon's.
   (3.5% on 4x6, 1% on 14x17); none at the slider's minimum, 2.8 mm at its maximum.
   The edges can smudge or print slightly worse at the top and bottom on some papers.
 
-**Driver now (0.5):** all 12 of these borderless, each with the page setup Canon sends
+**Driver now (0.6):** all 12 of these borderless, each with the page setup Canon sends
 (ink 66 / 67 / 47 / 119 at 1/600 in past left / right / top / bottom; R33 printed on 4x6
 with no white edges), and Canon's default enlargement. On the media above, and
 **extrapolated** on Pro Platinum N, Crystal Grade and Other Glossy ("?" in the table
@@ -108,7 +108,7 @@ At Standard quality the photo papers other than Pro Platinum print at 600 dpi wi
 4-bit inks and the Chroma Optimizer in the packed `24 00 06` code (decoded: see
 [protocol/README.md](protocol/README.md)).
 
-**Driver now (0.5):** every media type but discs, plus "Hawk's Tune (lighter, less
+**Driver now (0.6):** every media type but discs, plus "Hawk's Tune (lighter, less
 ink)" (Pro Platinum mode, lighter, less ink).
 
 - **As captured** (Canon's setup bytes: ESC (c, (l, (P, (t, the manual feed ESC (r
@@ -144,7 +144,7 @@ ink)" (Pro Platinum mode, lighter, less ink).
 - Captured: Standard on every paper; High on Plain, Plus Glossy II and Pro Platinum, and on
   the papers Canon prints only at High; Fast and Grayscale on plain paper
   (`fine_ramps__plain__fast__letter`, `fine_ramps__plain__std-gray__letter`).
-- **Driver now (0.5):**
+- **Driver now (0.6):**
   - Fast, Standard, High (`cupsPrintQuality` Draft / Normal / High; IPP `print-quality`
     3 / 4 / 5).
   - **Fast**: plain paper only, as in Canon's driver. Canon's setup: ESC (c quality
@@ -181,7 +181,7 @@ ink)" (Pro Platinum mode, lighter, less ink).
 - A PRO-1 nozzle check from Canon's Windows driver, posted on Canon's community forum:
   the IVEC job wrapper, then BJL blocks `ControlMode=Driver` / `$JobType=Mnt`,
   `ControlMode=Common` / `SetTime=…` (and `SetSilent=OFF`), then the command.
-- **Driver now (0.5):** `commandtopro10` (CUPS command filter) and `*cupsCommands:
+- **Driver now (0.6):** `commandtopro10` (CUPS command filter) and `*cupsCommands:
   "Clean PrintSelfTestPage"`: *Clean* → `@Cleaning=1ALL`, `Clean deep` →
   `@Cleaning=2ALL`, *PrintSelfTestPage* → `@TestPrint=NozzleCheck`, framed like the
   PRO-1 trace (without `SetSilent`). `pro10-maintenance nozzle-check | clean |

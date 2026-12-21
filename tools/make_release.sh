@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Build the release zip: only what installing the driver needs, from the committed
+# tree (git HEAD), not the working copy.
+#
+#   tools/make_release.sh 0.6        -> dist/canon-pro10-driver-0.6.zip
+#
+# The zip holds one folder, canon-pro10-driver-VERSION/, laid out as driver/ is:
+# install.sh, uninstall.sh, pro10-maintenance, ppd/, src/ (the filters' C source,
+# which install.sh compiles), README.md (the main one) and LICENSE.
+set -eu
+version=${1:?usage: tools/make_release.sh VERSION}
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+nick=$(git show HEAD:driver/ppd/canon-pro10.ppd | sed -n 's/^\*NickName: "Canon PIXMA PRO-10, open driver \(.*\)"$/\1/p')
+[ "$nick" = "$version" ] || { echo "the committed PPD says version '$nick', not '$version'" >&2; exit 1; }
+git diff --quiet HEAD -- driver README.md LICENSE ||
+  echo "note: driver/, README.md or LICENSE have uncommitted changes; the zip has the committed ones" >&2
+
+name=canon-pro10-driver-$version
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git archive --format=tar HEAD README.md LICENSE driver/install.sh driver/uninstall.sh \
+  driver/pro10-maintenance driver/ppd/canon-pro10.ppd driver/src | tar -x -C "$tmp"
+mkdir "$tmp/$name"
+mv "$tmp/README.md" "$tmp/LICENSE" "$tmp/driver/"* "$tmp/$name/"
+
+mkdir -p dist
+rm -f "dist/$name.zip"
+(cd "$tmp" && TZ=UTC zip -q -r -X "$root/dist/$name.zip" "$name")
+echo "dist/$name.zip:"
+unzip -l "dist/$name.zip" | sed -n '4,$p'

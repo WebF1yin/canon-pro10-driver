@@ -24,3 +24,6 @@ replays/*.prn
 # CUPS filter built in place (make -C driver)
 driver/rastertopro10
 driver/commandtopro10
+
+# release zips (tools/make_release.sh)
+dist/

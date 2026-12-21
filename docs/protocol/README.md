@@ -158,7 +158,7 @@ Borderless sizes in Canon's driver: Letter, A4, A3, A3+, 4x6, 5x7, 8x10, 10x12, 
 L, 2L, Hagaki.
 
 **Custom sizes: not captured.** Gutenprint's Canon driver sends size code `00` for a
-custom size [G]; driver 0.5 does the same, with the page's own dimensions in `ESC (p`
+custom size [G]; the driver (0.5 on) does the same, with the page's own dimensions in `ESC (p`
 and the standard margins (extrapolated, untested on paper).
 
 **Borderless enlargement** is the driver's, not the printer's: the job only says where

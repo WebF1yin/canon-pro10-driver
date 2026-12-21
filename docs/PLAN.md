@@ -195,7 +195,10 @@ Starts once M4 works, so findings can be tested in a working driver right away.
   custom sizes, nozzle check and cleaning. The parts not captured from Canon's
   driver are extrapolated, flagged in `driver/README.md` ("Extrapolated") and
   `docs/pro10-capabilities.md`.
-- **[you]** Day-to-day use of 0.5; fix what turns up, fill the gaps that matter.
+- Driver 0.6 (2026-12-21): Resolution 300 / 600 / 1200 dpi, KDE and GNOME recommend
+  the driver for a network PRO-10, a README for printer owners. First release: a zip
+  of the install files (`tools/make_release.sh`), on the private repo.
+- **[you]** Day-to-day use of 0.6; fix what turns up, fill the gaps that matter.
 - Before the repo goes public: check it for personal details and LAN addresses
   (including git history), decide on the raw captures (open question below).
 - **Nothing goes to Gutenprint or any public repo without your explicit go-ahead.**

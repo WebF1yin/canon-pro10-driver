@@ -1,76 +1,98 @@
-# Canon PIXMA PRO-10 on Linux
+# Canon PIXMA PRO-10 driver for Linux
 
-An open-source effort to support the Canon PIXMA PRO-10 photo printer on Linux
-at full quality: all ten inks, Canon media, borderless, up to 13×19″.
+A free, open-source driver for the Canon PIXMA PRO-10 photo printer. It prints the
+way Canon's own driver does: all ten inks, Canon's settings and colours for each
+paper, borderless prints, and every paper size up to A3+ (13 x 19 in).
 
-**To print, see [driver/](driver/README.md)**: a CUPS driver (filter + PPD +
-`install.sh`) that prints every paper size Canon's driver offers, custom sizes
-and borderless where Canon allows it. It does all of Canon's papers except
-printable discs, each with Canon's ink separation: photo, matte, fine art,
-canvas, plain and Hagaki. It has Fast (plain paper), Standard and High quality,
-Grayscale, nozzle check and head cleaning, and "Hawk's Tune" (lighter, less ink).
+**Version 0.6.** It works and is in daily use, but not every paper has been tested
+yet (see [Status](#status)).
 
-The rest of this repository is the research behind it: protocol notes, captures
-of Canon's Windows driver, the Python reference pipeline (`tools/pro10re`) and
-the colour work (`replays/LOG.md`).
+## Install
 
-**Status:** driver 0.5 prints from any program through CUPS. Some of it is
-extrapolated from the captures rather than captured itself; the driver README's
-"Extrapolated" section lists what. Not yet: printable discs, Black and White Photo
-Print. See [docs/PLAN.md](docs/PLAN.md).
+1. **Install the tools to build the driver**, with the line for your Linux:
 
-**Licence:** GPL-2.0-or-later ([LICENSE](LICENSE)). The driver is written from
-scratch from what Canon's driver sends; it contains no Canon code or data blocks.
-See [docs/PROVENANCE.md](docs/PROVENANCE.md).
+   | Linux | Command |
+   |---|---|
+   | Debian, Ubuntu, Linux Mint | `sudo apt install build-essential libcups2-dev` |
+   | Fedora | `sudo dnf install gcc make cups-devel` |
+   | Arch, EndeavourOS, Manjaro | `sudo pacman -S --needed base-devel cups` |
+   | openSUSE | `sudo zypper install gcc make cups-devel` |
 
-The PRO-10 already prints from Linux via driverless IPP (AirPrint), but only at
-600 dpi sRGB with a few media types. This project aims at the quality of
-Canon's own driver.
+2. **Download** `canon-pro10-driver-0.6.zip` from the
+   [Releases](https://github.com/WebF1yin/canon-pro10-driver/releases) page and unzip it.
 
-## Layout
+3. **Install the driver**: open a terminal in the unzipped folder and run
 
-| Path | What |
-|---|---|
-| `driver/` | the CUPS driver: `src/rastertopro10.c`, `ppd/`, `install.sh` |
-| `docs/PLAN.md` | phases, milestones, risks, decisions |
-| `docs/PROVENANCE.md` | where knowledge may come from (read before contributing) |
-| `docs/protocol/` | what we know about the PRO-10's print language |
-| `tools/bjparse.py` | dump / stats / diff / render Canon BJ raster jobs |
-| `tools/capture_sink.py` | fake RAW printer on :9100 that saves every job |
-| `tools/send_job.sh` | send a raw job to the PRO-10 over IPP (prints!) |
-| `tools/pro10re/` | reference pipeline: parse, colour (`color.py`), job writer |
-| `tools/bake_driver_tables.py` | colour tables for the C filter (`driver/src/pro10-tables.h`) |
-| `tools/tone_fit.py`, `tools/colour_fit.py` | fit Hawk's Tune to ColorChecker photos |
-| `replays/` | test jobs we generated and printed, with `LOG.md` of results |
-| `tools/make_testimages.py` | test charts (4×6 in, 300 ppi, PNG + PDF) |
-| `tools/build-gutenprint.sh` | build `third_party/gutenprint` into `third_party/gp-install` |
-| `vm/` | Windows VM for Canon's official driver |
-| `captures/` | recorded jobs (`.prn` via git LFS) with settings sidecars |
-| `third_party/` | Gutenprint clone and local build (not part of this repo) |
+   ```sh
+   sudo ./install.sh
+   ```
 
-## Quick start
+4. **Add the printer** in your system's printer settings: add the PRO-10 (on the
+   network or USB), and when it asks for a driver, choose
+   **Canon PIXMA PRO-10, open driver**.
+   - In KDE it is listed as **PPD File**, after "IPP Everywhere" and "Driverless".
+     Click it, then *Select Recommended Driver*.
+   - Not listed? Search the drivers for Canon, or add the printer from a terminal
+     instead: `sudo ./install.sh --queue PRO-10`.
 
-```bash
-uv sync                                   # Python tools
-uv run --group dev pytest                 # tests
-uv run tools/make_testimages.py           # test charts into testimages/out/
-uv run tools/bjparse.py dump  JOB.prn     # command listing
-uv run tools/bjparse.py stats JOB.prn     # inks, levels, coverage per channel
-uv run tools/bjparse.py diff  A.prn B.prn # what changed between two settings
-uv run tools/bjparse.py render JOB.prn out/   # one PNG per ink channel
-make -C driver                            # build the CUPS filter in place
-PRO10_SLOW=1 uv run --group dev pytest tests/test_driver.py   # filter vs reference, Letter too
-tools/build-gutenprint.sh                 # (re)build Gutenprint locally
+To update, download the new version and run `sudo ./install.sh` again. Your printer
+keeps its settings. To remove the driver: `sudo ./uninstall.sh`.
+
+## Printing
+
+Print from any program and pick the PRO-10. In the print dialog (often under
+*Properties* or *Printer Options*):
+
+- **Media Type**: the paper you load. **Hawk's Tune (lighter, less ink)** is for budget
+  glossy paper that prints too dark with Canon's settings.
+- **Media Size**: the "Borderless" sizes print to the edges. For a size that isn't
+  listed, choose *Custom* in the program's print dialog and enter it.
+- **Print Quality**: Fast (plain paper only), Standard or High.
+- **Color Mode**: Color or Grayscale.
+- **Resolution**: 600 dpi is right for most prints; 1200 dpi for the finest detail
+  (slower); 300 dpi is the fastest.
+
+Fine-art papers and canvas print on the "Art Paper Margin 30" sizes (30 mm margins
+at the top and bottom), as with Canon's driver. Load Museum Etching, Premium Matte,
+Premium Fine Art and Canvas in the manual feed slot at the back.
+
+## Maintenance
+
+In your printer settings, the printer's maintenance commands: **Print Self-Test
+Page** prints the nozzle check pattern, and **Clean Print Heads** cleans them. Or
+from a terminal:
+
+```sh
+pro10-maintenance nozzle-check
+pro10-maintenance clean
+pro10-maintenance deep-clean      # only if two cleanings didn't help; uses a lot of ink
 ```
 
-Gutenprint clone (not tracked here):
-`git clone https://git.code.sf.net/p/gimp-print/source third_party/gutenprint`
+## If something goes wrong
 
-Running the locally built Gutenprint (the paths must be space-free, so use the
-symlink the build script creates):
+- **The printer stops mid-page, or pushes out a half-printed sheet:** the photo isn't
+  reaching the printer fast enough over Wi-Fi. Connect the printer with an Ethernet
+  cable or USB, or move it closer to the router. Turning the computer's Wi-Fi off and
+  on, or restarting the printer, clears a stuck connection.
+- **The print isn't what you chose:** the job's status in your print queue says which
+  paper, quality and size it printed, and why if the driver changed one (for
+  example, Fast quality on photo paper).
 
-```bash
-GP=~/.cache/pro10-driver-root/third_party/gp-install
-LD_LIBRARY_PATH=$GP/lib STP_MODULE_PATH=$GP/lib/gutenprint/5.3/modules \
-STP_DATA_PATH=$GP/share/gutenprint/5.3/xml $GP/bin/testpattern < spec.txt > out.prn
-```
+## Status
+
+- **Tested on paper:** Photo Paper Pro Platinum and budget glossy (Hawk's Tune),
+  bordered and borderless, 4 x 6 to Letter; nozzle check and cleaning.
+- **Matches Canon's driver, not yet printed:** the other papers and sizes.
+- **Built from the nearest Canon setting:** a few modes Canon's driver wasn't recorded
+  in, such as High quality on some papers. The
+  [full guide](https://github.com/WebF1yin/canon-pro10-driver/blob/main/driver/README.md#extrapolated)
+  lists them.
+- **Not yet:** printing on discs, Canon's Black and White Photo Print mode.
+
+## More
+
+- [Full guide](https://github.com/WebF1yin/canon-pro10-driver/blob/main/driver/README.md):
+  every paper, size and option, and command-line printing.
+- [How it was made](https://github.com/WebF1yin/canon-pro10-driver/blob/main/docs/DEVELOPMENT.md):
+  the research and the developer tools.
+- Licence: GPL-2.0-or-later ([LICENSE](LICENSE)). Not made by or affiliated with Canon.

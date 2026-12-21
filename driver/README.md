@@ -1,4 +1,6 @@
-# Canon PIXMA PRO-10: open Linux driver
+# Canon PIXMA PRO-10: open Linux driver, full guide
+
+The short version (install, print, maintenance) is in the [main README](../README.md).
 
 A CUPS driver for the Canon PIXMA PRO-10 photo printer. It sends the printer its
 native job format, the way Canon's own driver sends it for each paper: its
@@ -221,7 +223,7 @@ themselves, so they haven't been compared with Canon's output:
   sizes on Canon printers.
 - Deep Cleaning (the nozzle check and cleaning, framed the same way, work).
 
-## Limits (version 0.5)
+## Limits (version 0.6)
 
 - Bordered margins are 3.4 mm at the sides (6.4 mm on Letter and Legal), 3 mm
   at the top and 5 mm at the bottom. Programs that "fit to page" scale into that
