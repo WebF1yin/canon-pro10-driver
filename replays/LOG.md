@@ -135,4 +135,19 @@ A dropped job reads `completed` about 10 s after upload; a printed one takes abo
 ## R13 — E reprinted unchanged (cyan check)
 
 - `replays/E_inkmap_proplat.prn`, sha256 `3a63d3678d66055f…` (same file as R6). Job 39.
-- Result: (pending photo)
+- Result: not photographed. The user then replaced the Cyan cartridge (IPP Cyan 10 → 100).
+
+## R14 — E again after the new Cyan cartridge
+
+- Same file. Job 40.
+- Result: ✅ row 1 (C) solid cyan in all five patches, **no banding** (photo
+  `2026-12-20_E2.jpg`). The banding in R6 and the missing cyan in R9–R12 were the old
+  cartridge running dry, not the driver.
+
+## R15 — K again after the new Cyan cartridge
+
+- `replays/K_gutenprint11_noBJL.prn` unchanged. Job 41.
+- Result: ✅ all twelve patches carry their inks (photo `2026-12-20_K2.jpg`): green is green,
+  cyan and blue print. Color is untuned: the cyan patch is a dark mid-blue (100% C at level 1,
+  no photo cyan), blue is near-black (100% C + 100% M, no ink limit), the dark gray is
+  purple-tinted. Next: ink amounts, Gray, Red and Chroma Optimizer (Phase 6).
