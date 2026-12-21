@@ -34,6 +34,14 @@
  * print-color-mode monochrome): Gray prints grayscale. A page size that is none of
  * the PPD's prints as a custom size, within Canon's range.
  * Environment: PRO10_SETTIME=YYYYMMDDhhmmss fixes the BJL time stamp (tests).
+ *
+ * Security: anyone who may print to the queue controls the options and, by sending
+ * a raster file, every field of the raster header (the PPD takes
+ * application/vnd.cups-raster). So the header is checked here, not only by libcups
+ * (before 2.4.17 it lets through a line length that doesn't match the width), before
+ * any size from it is used; and text from the job is never written to stderr as is,
+ * since cupsd acts on lines that start with PPD:, ATTR:, STATE: and the like (a PPD:
+ * line rewrites the queue's PPD file).
  */
 
 #include <cups/cups.h>
@@ -61,6 +69,10 @@
    little off-centre. Canon's slider runs from 0 (not enlarged) to 66, the ink's
    own reach past the side edges. */
 #define BL_EXTEND 42        /* 1/600 in */
+
+/* The largest raster read: 40000 pixels is 33 in at 1200 dpi (the largest page,
+   custom 14 x 26.6 in, is 16800 x 31934 pixels). */
+#define MAX_RASTER_PX 40000
 
 static const char ALL_CHANNELS[] = "CMYKcmRkHPQ";      /* each ink's dither offset: its index */
 
@@ -306,6 +318,29 @@ static void out(const void *p, size_t n)
 
 static void outs(const char *s) { out(s, strlen(s)); }
 
+/* Text from the job, fit for a stderr message: printable ASCII only (no newline
+   that could start a line cupsd acts on, no terminal escapes), at most 63 bytes. */
+static const char *printable(const char *s, char buf[64])
+{
+  size_t j = 0;
+  for (; *s && j < 63; s++)
+    buf[j++] = *s >= 0x20 && *s < 0x7f ? *s : '?';
+  buf[j] = 0;
+  return buf;
+}
+
+/* The BJL time stamp, YYYYMMDDhhmmss: now, or PRO10_SETTIME if it is 14 digits. */
+static void time_stamp(char stamp[15])
+{
+  const char *fixed = getenv("PRO10_SETTIME");
+  time_t now = time(NULL);
+  struct tm *tm = localtime(&now);
+  if (fixed && strlen(fixed) == 14 && strspn(fixed, "0123456789") == 14)
+    memcpy(stamp, fixed, 15);
+  else if (!tm || strftime(stamp, 15, "%Y%m%d%H%M%S", tm) != 14)
+    memcpy(stamp, "20000101000000", 15);
+}
+
 static void put16be(unsigned char *p, unsigned v) { p[0] = v >> 8; p[1] = v; }
 
 static void put32be(unsigned char *p, unsigned long v)
@@ -329,14 +364,8 @@ static const char XML_END[] =
 
 static void job_start(void)
 {
-  char stamp[32], bjl[96];
-  const char *fixed = getenv("PRO10_SETTIME");
-  if (fixed && strlen(fixed) == 14) {
-    snprintf(stamp, sizeof stamp, "%s", fixed);
-  } else {
-    time_t now = time(NULL);
-    strftime(stamp, sizeof stamp, "%Y%m%d%H%M%S", localtime(&now));
-  }
+  char stamp[15], bjl[96];
+  time_stamp(stamp);
   outs(XML_START);
   out("\x1b[K\x02\x00\x00\x1f", 7);                        /* BJL follows */
   snprintf(bjl, sizeof bjl, "BJLSTART\nControlMode=Common\nSetTime=%s\nBJLEND\n", stamp);
@@ -578,9 +607,10 @@ static const pro10_paper_t *paper_named(const char *name, const char *v)
 static const pro10_paper_t *paper_or_warn(const char *name, const char *v)
 {
   const pro10_paper_t *p = paper_named(name, v);
+  char shown[64];
   if (!p)
     fprintf(stderr, "WARNING: rastertopro10: unknown %s \"%s\", using Photo Paper Pro Platinum "
-            "with Canon colours\n", name, v);
+            "with Canon colours\n", name, printable(v, shown));
   return p ? p : paper_by_keyword("photoproplat");
 }
 
@@ -803,6 +833,15 @@ static int read_row(reader_t *r, unsigned char *out)
   return 0;
 }
 
+/* Points (from the raster header) -> 1/1200 in, rounded as (int)(v * 1200 / 72 + 0.5);
+   0 for a value no page has (not a number, infinite, past 600 ft), which would make
+   the conversion to int undefined. */
+static int pt_to_u(double v)
+{
+  double u = v * 1200 / 72 + 0.5;
+  return u > -1e7 && u < 1e7 ? (int)u : 0;
+}
+
 static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pro10_media_t *m,
                       int hawk, int gray)
 {
@@ -817,6 +856,13 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pr
     fprintf(stderr, "ERROR: rastertopro10: page size %ux%u pt not supported "
             "(this driver prints %s, and custom sizes from %d x %d to %d x %d pt)\n",
             h->PageSize[0], h->PageSize[1], list, CUSTOM_MIN_W, CUSTOM_MIN_H, CUSTOM_MAX_W, CUSTOM_MAX_H);
+    return -1;
+  }
+  if (h->cupsWidth < 1 || h->cupsWidth > MAX_RASTER_PX || h->cupsHeight < 1 || h->cupsHeight > MAX_RASTER_PX
+      || h->cupsBytesPerLine != 3 * h->cupsWidth) {    /* every buffer below is sized from these */
+    fprintf(stderr, "ERROR: rastertopro10: raster %ux%u pixels, %u bytes a line: need 1 to %d "
+            "pixels each way, 3 bytes a pixel\n",
+            h->cupsWidth, h->cupsHeight, h->cupsBytesPerLine, MAX_RASTER_PX);
     return -1;
   }
   if (h->cupsBitsPerColor != 8 || h->cupsBitsPerPixel != 24 || h->cupsColorOrder != CUPS_ORDER_CHUNKED
@@ -867,8 +913,8 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, const pr
       l = h->ImagingBoundingBox[0];
       t = h->ImagingBoundingBox[3];
     }
-    rx0 = (int)(l * 1200 / 72 + 0.5);
-    ry0 = (int)((h->PageSize[1] - t) * 1200 / 72 + 0.5);
+    rx0 = pt_to_u(l);
+    ry0 = pt_to_u(h->PageSize[1] - t);
   }
   /* From here on, the rows as read_row() gives them: W x H pixels of u_px. */
   u_px *= rd.k;
@@ -1016,6 +1062,7 @@ int main(int argc, char *argv[])
   cups_page_header2_t h;
   int pages = 0, status = 0;
   while (cupsRasterReadHeader2(ras, &h)) {
+    h.cupsPageSizeName[sizeof h.cupsPageSizeName - 1] = 0;   /* libcups leaves it as sent */
     if (!pages)
       job_start();
     pages++;

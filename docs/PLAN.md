@@ -198,6 +198,15 @@ Starts once M4 works, so findings can be tested in a working driver right away.
 - Driver 0.6 (2026-12-21): Resolution 300 / 600 / 1200 dpi, KDE and GNOME recommend
   the driver for a network PRO-10, a README for printer owners. First release: a zip
   of the install files (`tools/make_release.sh`), on the private repo.
+- Driver 0.6.1 (2026-12-21): security fixes from an audit of everything that ships.
+  The print filter checks the raster header's sizes itself (libcups before 2.4.17
+  lets through a line length that doesn't match the width: a heap overflow), reads the
+  page size name only within its 64 bytes, and takes an imaging box that is no number
+  as 0. Neither filter writes text from the job to stderr as is (a newline in an
+  option could start a PPD: line, which cupsd writes into the queue's PPD file).
+  PRO10_SETTIME only as 14 digits; each maintenance command once a job. uninstall.sh
+  runs nothing if its download is cut short; the README's install line unpacks in a
+  new temporary folder. `tests/test_security.py`.
 - **[you]** Day-to-day use of 0.6; fix what turns up, fill the gaps that matter.
 - Before the repo goes public: check it for personal details and LAN addresses
   (including git history), decide on the raw captures (open question below).

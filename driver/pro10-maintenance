@@ -12,7 +12,7 @@
 # QUEUE: a printer set up with this driver; if left out, the first one found.
 # Desktop printer settings offer the nozzle check and cleaning too ("Print
 # Self-Test Page", "Clean Print Heads").
-set -eu
+set -euf   # -f: no globbing (CUPS allows * and ? in printer names)
 usage() { sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 case ${1:-} in
   nozzle-check) cmd=PrintSelfTestPage what="nozzle check" ;;

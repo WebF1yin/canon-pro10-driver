@@ -21,6 +21,11 @@
  *
  * Usage (as CUPS runs it): commandtopro10 job user title copies options [file]
  * Environment: PRO10_SETTIME=YYYYMMDDhhmmss fixes the BJL time stamp (tests).
+ *
+ * Security: anyone who may print to the queue can send a command file. Only the
+ * commands above reach the printer, each at most once a job (sixteen deep cleanings
+ * from one file would waste a lot of ink), and text from the file goes to stderr only as
+ * printable ASCII, since cupsd acts on lines that start with PPD:, ATTR:, STATE:...
  */
 
 #include <ctype.h>
@@ -44,6 +49,16 @@ static const char XML_END[] =
   "<ivec:contents><ivec:operation>EndJob</ivec:operation><ivec:param_set servicetype=\"print\">"
   "<ivec:jobID>00000001</ivec:jobID></ivec:param_set></ivec:contents></cmd>";
 
+/* Text from the job, fit for a stderr message: printable ASCII only, at most 63 bytes. */
+static const char *printable(const char *s, char buf[64])
+{
+  size_t j = 0;
+  for (; *s && j < 63; s++)
+    buf[j++] = *s >= 0x20 && *s < 0x7f ? *s : '?';
+  buf[j] = 0;
+  return buf;
+}
+
 static void bjl(const char *body)                 /* one ESC [K block of BJL lines */
 {
   fwrite("\x1b[K\x02\x00\x00\x1f", 1, 7, stdout);
@@ -64,7 +79,7 @@ int main(int argc, char *argv[])
 
   const char *cmds[16];
   int n = 0, status = 0;
-  char line[1024];
+  char line[1024], shown[64];
   while (fgets(line, sizeof line, fp)) {
     char *p = line, *e;
     while (isspace((unsigned char)*p))
@@ -84,15 +99,19 @@ int main(int argc, char *argv[])
       else if (!strcasecmp(what, "deep"))
         c = "@Cleaning=2ALL\n";
       else
-        fprintf(stderr, "WARNING: commandtopro10: \"Clean %s\" not supported (all, deep)\n", what);
+        fprintf(stderr, "WARNING: commandtopro10: \"Clean %s\" not supported (all, deep)\n",
+                printable(what, shown));
     } else if (!strcasecmp(p, "PrintSelfTestPage")) {
       c = "@TestPrint=NozzleCheck\n";
     } else if (!strcasecmp(p, "ReportLevels")) {
       fputs("INFO: commandtopro10: ink levels come from the printer over IPP\n", stderr);
     } else {
-      fprintf(stderr, "ERROR: commandtopro10: unknown command \"%s\"\n", p);
+      fprintf(stderr, "ERROR: commandtopro10: unknown command \"%s\"\n", printable(p, shown));
       status = 1;
     }
+    for (int i = 0; c && i < n; i++)
+      if (cmds[i] == c)
+        c = NULL;                                 /* each command once */
     if (c && n < (int)(sizeof cmds / sizeof *cmds))
       cmds[n++] = c;
   }
@@ -101,14 +120,14 @@ int main(int argc, char *argv[])
   if (!n)
     return status;
 
-  char stamp[32], common[96];
-  const char *fixed = getenv("PRO10_SETTIME");
-  if (fixed && strlen(fixed) == 14) {
-    snprintf(stamp, sizeof stamp, "%s", fixed);
-  } else {
-    time_t now = time(NULL);
-    strftime(stamp, sizeof stamp, "%Y%m%d%H%M%S", localtime(&now));
-  }
+  char stamp[15], common[96];
+  const char *fixed = getenv("PRO10_SETTIME");   /* used only if 14 digits */
+  time_t now = time(NULL);
+  struct tm *tm = localtime(&now);
+  if (fixed && strlen(fixed) == 14 && strspn(fixed, "0123456789") == 14)
+    memcpy(stamp, fixed, 15);
+  else if (!tm || strftime(stamp, sizeof stamp, "%Y%m%d%H%M%S", tm) != 14)
+    memcpy(stamp, "20000101000000", 15);
   fputs(XML_START, stdout);
   bjl("ControlMode=Driver\n$JobType=Mnt\n");
   snprintf(common, sizeof common, "ControlMode=Common\nSetTime=%s\n", stamp);

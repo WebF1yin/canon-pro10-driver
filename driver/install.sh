@@ -15,7 +15,7 @@
 #   ./install.sh --find                     list PRO-10 printers CUPS can see
 #
 # Needs a C compiler and the CUPS development headers.
-set -eu
+set -euf   # -f: no globbing (CUPS allows * and ? in printer names)
 
 here=$(cd "$(dirname "$0")" && pwd)
 queue= uri= media=PhotoProPlat find=
