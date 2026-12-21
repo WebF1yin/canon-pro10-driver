@@ -259,6 +259,39 @@ V_COLUMNS = [("+3/4", lambda v: color.exposure(v, 0.75)),
              ("fit +20%", lambda v: color.lift(v, 1.2 * T2V_LIFT_A))]
 
 
+# W: Hawk's Tune (refit curve) plus its colour correction at two strengths, one
+# sheet: top chart half strength, bottom chart full (tools/colour_fit.py's table).
+W_STRENGTHS = [(0.5, "half colour correction"), (1.0, "full colour correction")]
+
+
+def pair_planes(halves, title: str) -> dict[str, np.ndarray]:
+    """make_colorchecker_pair with the top/bottom half of the page passed through
+    halves[i] = (head, rgb -> rgb), each headed in k above its chart."""
+    img = np.asarray(make_testimages.make_colorchecker_pair()).astype(np.float32)
+    mid = int((make_testimages.PAIR_Y0[1] - 0.2) * make_testimages.PPI)   # in the white between the charts
+    for (a, b), (_, fn) in zip([(0, mid), (mid, img.shape[0])], halves):
+        img[a:b] = fn(img[a:b])
+    planes = colour_planes(img, title, 5.3)
+    heads = [(0.5, y - 0.2, text, 110) for y, (text, _) in zip(make_testimages.PAIR_Y0, halves)]
+    k = planes["k"].copy()
+    k[text_mask(k.shape, heads)] = 1
+    planes["k"] = k
+    return planes
+
+
+def w_halves():
+    table = color.load_colour(color.ROOT / "data/hawks_tune_colour.json")
+    tune = {k[5:]: v for k, v in color.HAWKS_TUNE.items() if k.startswith("lift_")}
+    def fn(strength):
+        def f(v):
+            flat = v.reshape(-1, 3)
+            u, inv = np.unique(flat, axis=0, return_inverse=True)
+            out = color.colour_correct(color.lift(u, **tune), table, strength)
+            return out[inv.ravel()].reshape(v.shape)
+        return f
+    return [(text, fn(s)) for s, text in W_STRENGTHS]
+
+
 def main(argv: list[str]) -> int:
     which = argv or ["D", "E"]
     template = R1.read_bytes()
@@ -317,6 +350,11 @@ def main(argv: list[str]) -> int:
             planes = ladder_planes(V_COLUMNS, "V  tone ladder: +3/4 exposure, then the fitted curve -20%, as fitted, +20%")
             path, data = OUT / "V_tone_ladder_fit.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
             check("V", data, planes)
+        elif t == "W":
+            planes = pair_planes(w_halves(), "W  ColorChecker, Hawk's Tune refit curve + colour correction: "
+                                             "top half strength, bottom full")
+            path, data = OUT / "W_colorchecker_colour.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("W", data, planes)
         elif t == "U":
             planes = ladder_planes()
             path, data = OUT / "U_exposure_ladder.prn", writer.build_job(PRIMARIES.read_bytes(), planes)

@@ -141,6 +141,21 @@ def make_colorchecker(frame: int = 0):
     return land.rotate(90, expand=True)
 
 
+PAIR_Y0 = (0.5, 2.95)  # inches: top edge of the upper and lower chart
+
+
+def make_colorchecker_pair():
+    """Two ColorCheckers, 6 x 4 across the portrait page as on the card held
+    landscape, 0.45 in patches: one in the top half of the page, one in the
+    bottom half, for comparing two treatments of the same chart on one sheet."""
+    im, d = page()
+    size, gap = PPI * 45 // 100, PPI * 7 // 100
+    x0 = (W - (6 * size + 5 * gap)) // 2
+    for y in PAIR_Y0:
+        grid(d, COLORCHECKER, cols=6, size=size, gap=gap, x0=x0, y0=int(y * PPI))
+    return im
+
+
 LADDER = [(243, 243, 242), (220, 220, 220), (200, 200, 200), (160, 160, 160),
           (122, 122, 121), (85, 85, 85), (52, 52, 52),
           (115, 82, 68), (194, 150, 130), (98, 122, 157), (87, 108, 67),
@@ -188,6 +203,7 @@ def main() -> None:
         "colorchecker": make_colorchecker(),
         "colorchecker_black": make_colorchecker(frame=PPI // 4),
         "exposure_ladder": make_exposure_ladder(),
+        "colorchecker_pair": make_colorchecker_pair(),
     }
     for name in ("black", "cyan", "magenta", "yellow", "red", "gray50"):
         images[f"single_{name}"] = make_single(PRIMARIES[name])

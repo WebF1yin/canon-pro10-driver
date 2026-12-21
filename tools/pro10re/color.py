@@ -87,6 +87,111 @@ def lift(rgb: np.ndarray, a: float, b: float = 0.0, floor: float = LIFT_L_FLOOR)
     return linear_to_srgb(x * 2.0 ** (a * d - b * d * d)).astype(np.float32)
 
 
+# sRGB (D65) <-> CIELab, for the colour correction.
+_M = np.array([[0.4124564, 0.3575761, 0.1804375],
+               [0.2126729, 0.7151522, 0.0721750],
+               [0.0193339, 0.1191920, 0.9503041]])
+_M_INV = np.linalg.inv(_M)
+_WHITE = _M.sum(1)
+
+
+def _f(t):
+    return np.where(t > (6 / 29) ** 3, np.cbrt(t), t / (3 * (6 / 29) ** 2) + 4 / 29)
+
+
+def _finv(f):
+    return np.where(f > 6 / 29, f ** 3, 3 * (6 / 29) ** 2 * (f - 4 / 29))
+
+
+def linear_to_lab(x: np.ndarray) -> np.ndarray:
+    f = _f((x @ _M.T) / _WHITE)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]),
+                     200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def lab_to_linear(lab: np.ndarray) -> np.ndarray:
+    fy = (lab[..., 0] + 16) / 116
+    xyz = np.stack([_finv(fy + lab[..., 1] / 500), _finv(fy), _finv(fy - lab[..., 2] / 200)], -1)
+    return (xyz * _WHITE) @ _M_INV.T
+
+
+def max_chroma(L: np.ndarray, h: np.ndarray, step: float = 1.0, top: float = 200.0,
+               iters: int = 12, chunk: int = 16384) -> np.ndarray:
+    """Largest CIELab chroma inside the sRGB cube at lightness L, hue h (radians).
+
+    The outermost one: near yellow a constant-hue line leaves the cube and comes
+    back in at the corner, so this scans outward in `step`s for the last inside
+    point, then bisects to the edge after it. (An island narrower than `step` can
+    be missed; colour_correct guards with the input's own chroma.)
+    """
+    L, h = np.broadcast_arrays(np.asarray(L, float), np.asarray(h, float))
+    Lf, hf = L.ravel(), h.ravel()
+    out = np.empty(Lf.size)
+    grid = np.arange(0.0, top + step, step)
+    def inside(l, c, s, cc):
+        x = lab_to_linear(np.stack(np.broadcast_arrays(l, cc * c, cc * s), -1))
+        return ((x >= -1e-9) & (x <= 1 + 1e-9)).all(-1)
+    for i in range(0, Lf.size, chunk):
+        l = Lf[i:i + chunk, None]
+        c, s = np.cos(hf[i:i + chunk])[:, None], np.sin(hf[i:i + chunk])[:, None]
+        ok = inside(l, c, s, grid[None, :])
+        lo = grid[ok.shape[1] - 1 - np.argmax(ok[:, ::-1], 1)]
+        hi = lo + step
+        for _ in range(iters):
+            mid = (lo + hi) / 2
+            m = inside(l[:, 0], c[:, 0], s[:, 0], mid)
+            lo, hi = np.where(m, mid, lo), np.where(m, hi, mid)
+        out[i:i + chunk] = lo
+    return out.reshape(L.shape)
+
+
+def load_colour(path: Path) -> dict:
+    import json
+    return {k: np.asarray(v, float) for k, v in json.loads(Path(path).read_text()).items()
+            if isinstance(v, list)}
+
+
+def colour_correct(rgb: np.ndarray, table: dict, strength: float = 1.0,
+                   knee: float = 0.8) -> np.ndarray:
+    """sRGB 0-255 (..., 3) -> sRGB float: a profile's colour correction, after its tone curve.
+
+    In CIELab of the input: chroma times k(h)**strength, hue turned by
+    strength * dh(h) (k, dh tabulated over hue in `table`, from tools/colour_fit.py),
+    then a*, b* shifted by strength * (da(L), db(L)) to balance the grays. Lightness
+    is kept. Near the sRGB cube's surface the chroma gain rolls off: relative to
+    the largest chroma at that L and the new hue, chroma follows the gain up to
+    `knee`, then a Reinhard shoulder that puts the surface back on the surface, so
+    the most saturated inputs stay the most saturated and nothing clips. The hue
+    turn fades out toward the surface (by 1 - rel**4, rel = chroma / largest
+    chroma) and the gray offset fades with saturation (by (1 - rel)**2), so the
+    cube's surface, its corners (pure primaries) included, maps onto itself.
+    """
+    rgb = np.asarray(rgb, np.float64)
+    lab = linear_to_lab(srgb_to_linear(rgb))
+    L = np.clip(lab[..., 0], 0, 100)
+    C, h = np.hypot(lab[..., 1], lab[..., 2]), np.arctan2(lab[..., 2], lab[..., 1])
+    hd = np.degrees(h) % 360
+    hue = table["hue"]
+    hp = np.r_[hue - 360, hue, hue + 360]
+    k = np.interp(hd, hp, np.tile(table["k"], 3)) ** strength
+    cm = np.maximum(max_chroma(L, h), C)                # the input itself is inside
+    rel = np.clip(C / np.maximum(cm, 1e-6), 0, 1)       # 1 on the cube's surface
+    fade = 1 - rel ** 4
+    h2 = h + fade * np.radians(strength * np.interp(hd, hp, np.tile(table["dh"], 3)))
+    cm2 = np.maximum(max_chroma(L, h2), np.maximum((1 - fade) * cm, 1e-6))
+    q = k * C / cm2                      # asked-for chroma, relative to the surface
+    top = k * cm / cm2                   # what the surface itself is asked for
+    a = (top - knee) / (1 - knee)
+    u = np.clip((q - knee) / np.maximum(top - knee, 1e-9), 0, 1)
+    shoulder = knee + (1 - knee) * a * u / (1 + (a - 1) * u)
+    q = np.where((top > 1) & (q > knee), shoulder, q)
+    C2 = q * cm2
+    da = strength * (1 - rel) ** 2 * np.interp(L, table["gray_L"], table["gray_a"])
+    db = strength * (1 - rel) ** 2 * np.interp(L, table["gray_L"], table["gray_b"])
+    out = np.stack([L, C2 * np.cos(h2) + da, C2 * np.sin(h2) + db], -1)
+    return linear_to_srgb(lab_to_linear(out)).astype(np.float32)
+
+
 def load_lut(path: Path = LUT):
     d = np.load(path)
     return d["levels"].astype(np.float32), "".join(d["channels"]), d["amount"], d.get("black")

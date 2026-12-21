@@ -381,3 +381,29 @@ at most. It differs from the printed line by at most 3 levels: 52 -> 72.5 (74.7)
 the light grays and -0.5 L* in the deep shadows, smaller than the photo-to-photo spread
 (+-0.1 stop, about 2 L*). `make_replays.py` pins T2 and V at the printed a = 0.0160;
 both regenerate byte-identical.
+
+## Hawk's Tune colour correction (`tools/colour_fit.py`)
+
+The user approved a colour correction for Hawk's Tune (orange, greens, cyan, blues, pink
+grays). Across all chart photos (P, R24, S, T, T2) the errors repeat: grays read a* +1 to
++5 (Canon's own R24 too); orange, orange yellow and yellow print redder; greens, cyan,
+purplish blue and yellow green lose the most chroma. `colour_fit.py` takes the two lifted
+charts (T, T2), estimates per patch the printer's chroma ratio and hue shift from what it
+was sent, and works out what Hawk's Tune must send instead: a chroma gain k and a hue turn
+dh per patch. These are smoothed over hue (Gaussian, 25 degrees, weighted by chroma) and
+written to `data/hawks_tune_colour.json` with the grays' a*/b* offset by L*.
+
+At full strength: orange x1.22 and +4.8 degrees (toward yellow), red/moderate red x1.3,
+blues x1.5 and -5 degrees, greens x1.5-1.6, bluish green x1.9, cyan x1.7. Grays a*
+-1.3 (L* 49) to -4.0 (L* 89). `color.colour_correct` applies it in CIELab of the input
+after the tone curve, keeps L*, and rolls chroma off toward the sRGB cube's surface (the
+hue turn and gray offset fade out there), so pure primaries and secondaries are unchanged
+and ramps stay smooth. Photos likely overstate the chroma loss (glossy reflections, a
+camera fitted on card pigments). By eye, T looked "nearly identical", so the strength is
+chosen by eye.
+
+## R30 — W: ColorChecker, colour correction at half and full strength
+
+- `replays/W_colorchecker_colour.prn`, 22880093 bytes, sha256 `1529eb42e568b94a…`.
+- Two ColorCheckers (0.45 in patches) on one portrait sheet, both through the refit
+  Hawk's Tune curve. Top: colour correction at half strength; bottom: full.
