@@ -26,6 +26,8 @@ can be tested right away.
    code** into this repo or into Gutenprint.
 2. **Canon's files stay local.** Driver binaries, Ghidra projects, decompiled
    output and extracted files live in `re/`, which is git-ignored and never pushed.
+   Canon's raw captured jobs live in `captures/`, also git-ignored: we publish what
+   we learned from them, not the jobs.
 3. **Don't redistribute Canon's data verbatim.** Canon's ICC profiles and tables
    may be used locally for comparison and personal printing. Published code
    uses our own values, derived and checked against captures and prints, unless
@@ -62,7 +64,8 @@ can be tested right away.
 ## Record keeping
 
 - Every capture has a `.json` sidecar: driver version, OS, test image, every
-  driver setting (see [captures/README.md](../captures/README.md)).
+  driver setting (see [captures/README.md](captures/README.md)). Captures and
+  sidecars stay local.
 - Every fact in `docs/protocol/` carries a marker ([P], [G], [D]) and names its
   capture(s), file or function.
 

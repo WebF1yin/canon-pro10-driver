@@ -32,8 +32,6 @@ def canon_setup(stem: str, media: str = "proplat", quality: str = "std", path: P
     path = path or CAP / f"sizes__{media}__{quality}__{stem}.prn"
     with open(path, "rb") as f:
         buf = f.read(1 << 16)
-    if buf.startswith(b"version https://git-lfs"):
-        pytest.skip("captures not fetched (git lfs pull)")
     start = buf.index(SETUP)
     toks = stream.tokenize(buf[start:])
     end = next(t.offset for t in toks if t.kind == "esc(" and t.cmd in "eL")

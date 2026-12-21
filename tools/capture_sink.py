@@ -9,7 +9,7 @@ loopback). Every print job lands in captures/inbox/ and nothing is printed.
 
 Each job is saved as <UTC timestamp>.prn plus a .json sidecar. Fill in the
 sidecar's settings and test_image, then move the pair out of the inbox as
-described in captures/README.md. Standard library only.
+described in docs/captures/README.md. Standard library only.
 """
 
 from __future__ import annotations

@@ -75,7 +75,7 @@ Print PDFs from Edge with **Scale: Actual size** and margins as the driver sets 
 ## 5. Capture
 
 With the sink running, print from the VM. Each job appears in
-`captures/inbox/`. File it as described in [captures/README.md](../captures/README.md).
+`captures/inbox/`. File it as described in [docs/captures/README.md](../docs/captures/README.md).
 
 ## Alternatives if the capture port doesn't work
 

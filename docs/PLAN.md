@@ -212,10 +212,11 @@ Starts once M4 works, so findings can be tested in a working driver right away.
   copies, and builds and installs those copies; `--check` only checks. The release
   also carries `SHA256SUMS` for its downloads.
 - **[you]** Day-to-day use of 0.6; fix what turns up, fill the gaps that matter.
-- Before the repo goes public: check it for personal details and LAN addresses
-  (including git history), decide on the raw captures (open question below).
-- **Nothing goes to Gutenprint or any public repo without your explicit go-ahead.**
-  Until then the work lives in the private GitHub repo.
+- Repo public (2026-12-21), after the security audit. Canon's raw captures were
+  taken out of the history first and stay local (`captures/`, git-ignored); their
+  notes moved to `docs/captures/`. The full history with the captures is kept in a
+  private archive repo.
+- **Nothing goes to Gutenprint without your explicit go-ahead.**
 - Later, maybe: offer the driver to Gutenprint, with an honest note on which facts
   came from decompilation ([D] markers). Ask PRO-10S / PRO-100 / PRO-1 owners to
   contribute captures with our tools.
@@ -250,9 +251,9 @@ Starts once M4 works, so findings can be tested in a working driver right away.
 | 2026-12-21 | Licence: GPL-2.0-or-later (`LICENSE`). |
 | 2026-12-21 | Canon's ESC (U data blocks are not copied. Papers that need them print in the setup of the paper Canon gives the same raster. |
 | 2026-12-21 | No VM captures for a while: fill gaps by extrapolating from the captures, flagged as such in the docs. |
+| 2026-12-21 | Repo public. Raw captures are not published (Canon's output, and about 600 MB): only the notes and what we derived from them. Tests that need a capture skip without it. |
 
 ## Open questions
 
-- Whether to publish raw captures (size, and whether Canon would object), or only derived notes.
 - Which Canon driver version to treat as the reference (latest, recorded in every capture).
 - How Gutenprint's maintainers view facts learned from decompilation: ask before submitting.

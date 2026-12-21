@@ -29,7 +29,7 @@ it contains no Canon code or data blocks. GPL-2.0-or-later.
 | `tools/make_testimages.py` | test charts (4×6 in, 300 ppi, PNG + PDF) |
 | `tools/build-gutenprint.sh` | build `third_party/gutenprint` into `third_party/gp-install` |
 | `vm/` | Windows VM for Canon's official driver |
-| `captures/` | recorded jobs (`.prn` via git LFS) with settings sidecars |
+| `docs/captures/` | how Canon's jobs were recorded; the jobs (`captures/`) stay local, not published |
 | `third_party/` | Gutenprint clone and local build (not part of this repo) |
 
 ## Quick start

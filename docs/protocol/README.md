@@ -8,7 +8,7 @@ PROVENANCE). **[?]** guess.
 ## Confirmed from Canon driver captures [P]
 
 Sources: `captures/2026-12-20/` — batch 01 (18 jobs, 4x6, PDF from Edge at actual
-size, see `captures/batches/01-baseline.md`) and three earlier Letter jobs.
+size, see [docs/captures/01-baseline.md](../captures/01-baseline.md)) and three earlier Letter jobs.
 Canon PRO-10 series driver **1.06** (`p86l-win-pro_10-1_06-ea32_2.exe`,
 sha256 `effcf810…f5dba3`). All 18 batch jobs decode with zero unframed bytes, and
 the decoded media/quality/borderless settings match the print order exactly.

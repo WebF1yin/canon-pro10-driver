@@ -10,8 +10,9 @@ third_party/
 # VM disks, firmware variables, TPM state, network recordings
 vm/state/
 
-# Unfiled captures straight from the sink
-captures/inbox/
+# Canon's raw jobs and their sidecars: local only, never published
+# (docs/captures/README.md)
+captures/
 
 # Generated test charts (rebuild with tools/make_testimages.py)
 testimages/out/
