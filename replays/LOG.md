@@ -513,3 +513,24 @@ each, so the narrower one ships. Pure primaries, white and black still map to th
   small skew (about 0.3 deg), well inside the overspill (2 mm top, 5 mm bottom, 2.8 mm
   sides). The page setup is Canon's byte for byte, so this is the paper feed, not the
   driver.
+
+## Note — darktable borderless print, white on two sides (2026-12-20)
+
+- The user printed a borderless 4x6 from darktable 5.6.2 through the installed queue
+  (CUPS job 31, `media=4x6.Fullbleed`). It came out borderless on two sides and white
+  on the other two.
+- A darktable-like full-bleed PDF through `cupsfilter` and our PPD gives a full
+  1200 x 1800 raster, and the filter inks to the last line and column, so the chain
+  itself fills the page.
+- Likely cause: the program leaves a hairline of white at some page edges (rounding),
+  the R33-era filter repeated that white into the overspill, and the feed offset seen in
+  R33 (0.7 mm down, 0.35 mm left) showed it on two sides. Not confirmed: the job's PDF
+  is in the root-only CUPS spool.
+- Fix: enlarge the page 3.5% about the paper centre, as Canon's driver does (measured
+  1.0350 x 1.0351 from `primaries__proplat__std__bl` against the bordered capture), and
+  repeat edge pixels only beyond that. The page edges, and any white hairline there,
+  now land outside the paper. Test `test_borderless_crops_white_hairlines`: a page
+  with 2 px white lines on every edge prints the same dots within 1.5 mm of the paper
+  edge as one without.
+- To check on paper (R34, once the printer is running): the R33 sheet with white
+  hairlines added at its edges.

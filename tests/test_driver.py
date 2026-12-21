@@ -101,20 +101,59 @@ def test_printable_area_raster(filt):
     assert run(filt, [(area, pt, bbox)], "HawksTune", settime) == reference(img, "4x6", "HawksTune")
 
 
+def borderless_map(n_dots: int, origin: int, centre: int, n_px: int) -> np.ndarray:
+    """Raster pixel for each printed dot: enlarged 1035/1000 about the paper's centre
+    (Canon's 3.5%), 4 dots per pixel, clamped so edge pixels fill past the paper."""
+    p = np.arange(n_dots) + origin
+    p = centre + ((p - centre) * 1000) // 1035
+    return np.clip(p // 4, 0, n_px - 1)
+
+
 def test_borderless_4x6(filt):
-    """Header as Canon's borderless capture; edge pixels fill the ink past the paper
-    (66 left, 67 right, 47 top, 119 bottom, 1/600 in)."""
+    """Header as Canon's borderless capture (ink 66 left, 67 right, 47 top, 119 bottom
+    past the paper, 1/600 in); the page enlarged 3.5% about its centre; edge pixels
+    fill whatever ink area is left."""
     img = make_image(seed=3)
     img[:, :5] = (200, 30, 40)                                # coloured edges to extend
     img[-3:] = (20, 90, 200)
     tpl = CAP / "primaries__proplat__std__bl.prn"
     settime = tpl.read_bytes().split(b"SetTime=")[1][:14].decode()
     got = run(filt, [(img, (288, 432), (0, 0, 288, 432), "4x6.Fullbleed")], "HawksTune", settime)
-    # Pad so that 4 px = 16 dots on the left and top line up with the -132, -94 dot origin.
-    padded = np.pad(img, ((24, 64), (33, 64), (0, 0)), mode="edge")
-    planes = color.render(padded, 4, (24 * 4 - 94, 33 * 4 - 132), (3766 * 2, 2533 * 2),
-                          lut=color.load_lut(SIZES["4x6"][5]), grid=color.load_grid())
+    ym = borderless_map(3766 * 2, -94, 3600, img.shape[0])
+    xm = borderless_map(2533 * 2, -132, 2400, img.shape[1])
+    amounts = color.separate(img, color.load_lut(SIZES["4x6"][5]), grid=color.load_grid())
+    planes = {ch: color.dither(a[ym][:, xm], ch) for ch, a in amounts.items() if a.any()}
     assert got == writer.build_job(tpl.read_bytes(), planes)
+
+
+def test_borderless_crops_white_hairlines(filt):
+    """A program that leaves the page's outermost pixels white (rounding) must not
+    print a white edge: after the 3.5% enlargement those pixels land 1.8 mm or more
+    past the paper, beyond the feed error measured on R33 (0.7 mm). Within 1.5 mm of
+    every paper edge the dots are the same as for a page without the hairlines."""
+    green = np.full((1800, 1200, 3), (40, 120, 60), np.uint8)
+    hair = green.copy()
+    hair[:2], hair[-2:], hair[:, :2], hair[:, -2:] = 255, 255, 255, 255
+    _, settime, *_ = SIZES["4x6"]
+    pages = [run(filt, [(im, (288, 432), (0, 0, 288, 432), "4x6.Fullbleed")], "Canon", settime)
+             for im in (green, hair)]
+    planes = [writer.planes_of(stream.parse(job)) for job in pages]
+    mm = 1200 / 25.4
+    y = np.arange(3766 * 2) - 94                               # dot position on the paper
+    x = np.arange(2533 * 2) - 132
+    band_y = (y > -1.5 * mm) & (y < 7200 + 1.5 * mm)
+    band_x = (x > -1.5 * mm) & (x < 4800 + 1.5 * mm)
+    ys, xs = np.flatnonzero(band_y), np.flatnonzero(band_x)
+
+    def band(a):                                               # planes are trimmed/padded
+        full = np.zeros((3766 * 2, 2533 * 2), a.dtype)
+        h, w = min(a.shape[0], full.shape[0]), min(a.shape[1], full.shape[1])
+        full[:h, :w] = a[:h, :w]
+        return full[ys][:, xs]
+
+    for ch, a in planes[0].items():
+        assert band(a).any(), ch
+        assert np.array_equal(band(a), band(planes[1][ch])), ch
 
 
 def test_borderless_unknown_size_prints_bordered(filt):

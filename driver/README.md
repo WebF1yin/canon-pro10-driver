@@ -64,9 +64,11 @@ print dialog each time. From the command line:
   top and 5 mm at the bottom. Programs that "fit to page" scale into that area.
 - Borderless on 4 x 6 only. The printer sprays ink slightly past each edge
   (about 3 mm left and right, 2 mm at the top, 5 mm at the bottom, as Canon's
-  driver does). Canon enlarges the photo to cover that strip, which crops it;
-  this driver keeps the photo at its exact size and repeats its edge pixels
-  into the strip instead, so nothing inside the page is cut off.
+  driver does). Like Canon's driver, this one enlarges the page by 3.5% about
+  its centre to cover that strip, so about 1.75% of the picture is lost past
+  each edge. That also hides the thin white lines some programs leave at the
+  page edge, which the paper's small feed offset would otherwise show on one
+  or two sides.
 - Two paper sizes, one paper mode. Other sizes, matte and fine-art modes and
   the manual feed slot need more captures of Canon's driver, and come later.
 - Images print at 300 dpi (each pixel becomes 4 x 4 printer dots).

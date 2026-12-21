@@ -40,6 +40,13 @@
 #define SCALE 4             /* printer dots per raster pixel (1200 dpi) */
 #define LINES 16            /* raster lines per block */
 #define NCHAN 11            /* channels in ESC (L order */
+/* Borderless pages are enlarged 3.5% about the paper's centre, as Canon's driver
+   does (1.0350 x 1.0351, measured between its borderless and bordered captures of
+   the same chart). The picture then reaches 1.8 mm past the long edges and 2.7 mm
+   past the short ones, so a hairline the program left white at the page edge lands
+   off the paper even when the sheet feeds a little off-centre. */
+#define ZOOM_NUM 1000       /* source dots per ZOOM_DEN printed dots */
+#define ZOOM_DEN 1035
 
 static const char CHANNELS[NCHAN + 1] = "CMYKcmRkHPQ";   /* ESC (L order */
 
@@ -72,6 +79,28 @@ typedef struct {
   int left, top;          /* negative when borderless */
   int area_w, area_h;
 } geom_t;
+
+static long floordiv(long a, long b)
+{
+  long q = a / b;
+  return (a % b && (a < 0) != (b < 0)) ? q - 1 : q;
+}
+
+/* Raster pixel for printed dot n along one axis. org: the printed area's start, in
+   dots from the paper edge (negative when borderless); centre: the paper's centre
+   in dots; r0: where the raster starts, in dots from the paper edge. Borderless
+   pages are enlarged about the centre and clamped, so the edge pixels fill the
+   rest of the ink past the paper. Bordered: -1 off the raster. */
+static int src_px(int n, int org, int centre, int r0, int len, int borderless)
+{
+  long p = (long)n + org;
+  if (borderless)
+    p = centre + floordiv((p - centre) * ZOOM_NUM, ZOOM_DEN);
+  long x = floordiv(p - r0, SCALE);
+  if (borderless)
+    return x < 0 ? 0 : x >= len ? len - 1 : (int)x;
+  return x < 0 || x >= len ? -1 : (int)x;
+}
 
 static geom_t geometry(const pro10_size_t *s, int borderless)
 {
@@ -419,7 +448,6 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
     rx0 = (int)(l * DPI_IN * SCALE / 72 + 0.5);
     ry0 = (int)((h->PageSize[1] - t) * DPI_IN * SCALE / 72 + 0.5);
   }
-  int ox = g.left * 2 - rx0, oy = g.top * 2 - ry0;         /* printable area in raster dots */
   int bpl = (plane_w + 3) / 4;                             /* 2-bit packed line */
 
   unsigned char *row = malloc(h->cupsBytesPerLine);
@@ -432,12 +460,8 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
     fputs("ERROR: rastertopro10: out of memory\n", stderr);
     exit(1);
   }
-  for (int X = 0; X < plane_w; X++) {
-    int x = X + ox < 0 ? -1 : (X + ox) / SCALE;
-    if (borderless)                                        /* edge pixels fill the overspill */
-      x = x < 0 ? 0 : x >= W ? W - 1 : x;
-    xmap[X] = x < W ? x : -1;
-  }
+  for (int X = 0; X < plane_w; X++)
+    xmap[X] = src_px(X, g.left * 2, g.paper_w, rx0, W, borderless);
   int lut_of[NCHAN];                                       /* ESC (L channel -> table ink */
   for (int c = 0; c < NCHAN; c++) {
     const char *p = strchr(PRO10_LUT_CHANNELS, CHANNELS[c]);
@@ -450,10 +474,8 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
   for (int r = 0; r < rounds; r++) {
     for (int c = 0; c < NCHAN; c++) { blocks[c].len = 0; blocks[c].inked = 0; }
     for (int l = 0; l < LINES; l++) {
-      int Y = r * LINES + l, y = Y + oy < 0 ? -1 : (Y + oy) / SCALE;
-      if (borderless)
-        y = y < 0 ? 0 : y >= H ? H - 1 : y;
-      int valid = Y < plane_h && y >= 0 && y < H;
+      int Y = r * LINES + l, y = src_px(Y, g.top * 2, g.paper_h, ry0, H, borderless);
+      int valid = Y < plane_h && y >= 0;
       while (valid && cur < y) {
         if (cupsRasterReadPixels(ras, row, h->cupsBytesPerLine) != h->cupsBytesPerLine) {
           fputs("ERROR: rastertopro10: raster ended early\n", stderr);
