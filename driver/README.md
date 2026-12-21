@@ -40,7 +40,7 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
 
 ## Options
 
-- **Media Size**: 4 x 6 in, US Letter.
+- **Media Size**: 4 x 6 in, 4 x 6 in (Borderless), US Letter.
 - **Media Type**: glossy photo paper (Pro Platinum mode).
 - **Colour Profile**:
   - **Canon**: the colours Canon's own driver gives on Canon Pro Platinum paper.
@@ -51,16 +51,20 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
 
 Set a default once: `lpadmin -p PRO-10 -o Profile=HawksTune`, or choose in the
 print dialog each time. From the command line:
-`lp -d PRO-10 -o media=4x6 -o Profile=HawksTune photo.jpg`.
+`lp -d PRO-10 -o media=4x6 -o Profile=HawksTune photo.jpg`, or
+`-o PageSize=4x6.Fullbleed` for borderless.
 
 ## Limits (version 0.1)
 
-- Bordered printing only: margins are 3.4 mm at the sides (6.4 mm on Letter),
-  3 mm at the top and 5 mm at the bottom. Programs that "fit to page" scale into
-  that area.
-- Two paper sizes, one paper mode. Other sizes, matte and fine-art modes,
-  borderless printing and the manual feed slot need more captures of Canon's
-  driver, and come later.
+- Bordered margins are 3.4 mm at the sides (6.4 mm on Letter), 3 mm at the
+  top and 5 mm at the bottom. Programs that "fit to page" scale into that area.
+- Borderless on 4 x 6 only. The printer sprays ink slightly past each edge
+  (about 3 mm left and right, 2 mm at the top, 5 mm at the bottom, as Canon's
+  driver does). Canon enlarges the photo to cover that strip, which crops it;
+  this driver keeps the photo at its exact size and repeats its edge pixels
+  into the strip instead, so nothing inside the page is cut off.
+- Two paper sizes, one paper mode. Other sizes, matte and fine-art modes and
+  the manual feed slot need more captures of Canon's driver, and come later.
 - Images print at 300 dpi (each pixel becomes 4 x 4 printer dots).
 - Tested over the network (IPP). USB should work, since the printer reads the
   same job format, but hasn't been tried.

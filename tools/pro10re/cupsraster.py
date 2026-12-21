@@ -15,7 +15,7 @@ HEADER_SIZE = 1796
 
 
 def page_header(img: np.ndarray, page_pt: tuple[int, int], dpi: int = 300,
-                bbox: tuple[float, float, float, float] | None = None) -> bytes:
+                bbox: tuple[float, float, float, float] | None = None, name: str = "") -> bytes:
     """bbox: the imaging box (left, bottom, right, top, points) when the image covers
     only that, as Ghostscript renders for a PPD with margins."""
     h, w = img.shape[:2]
@@ -33,13 +33,16 @@ def page_header(img: np.ndarray, page_pt: tuple[int, int], dpi: int = 300,
         put(284, "IIII", *(round(v) for v in bbox))  # ImagingBoundingBox
         put(312, "II", round(bbox[0]), round(bbox[1]))   # Margins
         put(436, "ffff", *bbox)                   # cupsImagingBBox
+    hdr[HEADER_SIZE - 64:HEADER_SIZE - 64 + len(name)] = name.encode()   # cupsPageSizeName
     return bytes(hdr)
 
 
 def raster(pages: list[tuple]) -> bytes:
-    """pages: (H x W x 3 uint8 image, (width, height) in points[, bbox]) -> a raster stream."""
+    """pages: (H x W x 3 uint8 image, (width, height) in points[, bbox[, size name]])
+    -> a raster stream."""
     out = bytearray(b"RaS3")
-    for img, pt, *bbox in pages:
-        out += page_header(img, pt, bbox=bbox[0] if bbox else None)
+    for img, pt, *more in pages:
+        out += page_header(img, pt, bbox=more[0] if more else None,
+                           name=more[1] if len(more) > 1 else "")
         out += np.ascontiguousarray(img, np.uint8).tobytes()
     return bytes(out)

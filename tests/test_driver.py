@@ -101,6 +101,33 @@ def test_printable_area_raster(filt):
     assert run(filt, [(area, pt, bbox)], "HawksTune", settime) == reference(img, "4x6", "HawksTune")
 
 
+def test_borderless_4x6(filt):
+    """Header as Canon's borderless capture; edge pixels fill the ink past the paper
+    (66 left, 67 right, 47 top, 119 bottom, 1/600 in)."""
+    img = make_image(seed=3)
+    img[:, :5] = (200, 30, 40)                                # coloured edges to extend
+    img[-3:] = (20, 90, 200)
+    tpl = CAP / "primaries__proplat__std__bl.prn"
+    settime = tpl.read_bytes().split(b"SetTime=")[1][:14].decode()
+    got = run(filt, [(img, (288, 432), (0, 0, 288, 432), "4x6.Fullbleed")], "HawksTune", settime)
+    # Pad so that 4 px = 16 dots on the left and top line up with the -132, -94 dot origin.
+    padded = np.pad(img, ((24, 64), (33, 64), (0, 0)), mode="edge")
+    planes = color.render(padded, 4, (24 * 4 - 94, 33 * 4 - 132), (3766 * 2, 2533 * 2),
+                          lut=color.load_lut(SIZES["4x6"][5]), grid=color.load_grid())
+    assert got == writer.build_job(tpl.read_bytes(), planes)
+
+
+def test_borderless_unknown_size_prints_bordered(filt):
+    img = letter_image()
+    _, settime, pt, *_ = SIZES["Letter"]
+    env = dict(os.environ, PRO10_SETTIME=settime)
+    p = subprocess.run([str(filt), "1", "u", "t", "1", ""],
+                       input=cupsraster.raster([(img, pt, (0, 0, 612, 792), "Letter.Borderless")]),
+                       capture_output=True, env=env, check=True)
+    assert b"printing with borders" in p.stderr
+    assert b"\x1b(p\x2e\x00\x02\x82" in p.stdout                 # Letter's bordered ESC (p
+
+
 def test_two_pages(filt):
     """Page 2 repeats the page setup (no second reset), as Gutenprint does."""
     a, b = make_image(seed=1), make_image(seed=2)[::-1].copy()

@@ -481,3 +481,20 @@ each, so the narrower one ships. Pure primaries, white and black still map to th
   multi-page job: page 2 repeats the page setup without a second reset (Gutenprint's
   layout; no capture of Canon's has two pages).
 - Printed as job 58 (IPP, 2026-12-20): completed successfully.
+
+## R33 — borderless 4x6 (C filter)
+
+- `replays/R33_borderless_4x6.prn`, 47170442 bytes, sha256 `72e5f21d75222d09…`.
+- Edge test sheet (1200 x 1800 px, 300 dpi): an 8 mm coloured band on each edge (top
+  red, bottom blue, left green, right magenta) and 0.3 mm black lines 2 mm and 5 mm
+  in from every edge. PDF -> `cupsfilter -o PageSize=4x6.Fullbleed` (Ghostscript gives a
+  full-page raster named `4x6.Borderless`, placed 1:1) -> `driver/rastertopro10`,
+  Profile=HawksTune.
+- Page setup from Canon's borderless capture (`primaries__proplat__std__bl`): ESC (p
+  with the length/width fields zeroed, left -66 and top -47 (1/600 in), printed area
+  2533 x 3766 on the 2400 x 3600 paper, so 66 / 67 / 47 / 119 past the left / right /
+  top / bottom edges. ESC (P unchanged. Our header is byte-identical to Canon's up to
+  the raster, except the top-blank count, which depends on the picture.
+- Canon enlarges the picture to cover the overspill; ours repeats the edge pixels.
+- Printed as job 59 (IPP, 2026-12-20). Check: no white at any edge; the black lines
+  2 mm and 5 mm from each edge (a line nearer the edge means the sheet sits off-centre).

@@ -31,6 +31,7 @@
 *OrderDependency: 10 AnySetup *PageSize
 *DefaultPageSize: 4x6
 *PageSize 4x6/4 x 6 in: "<</PageSize[288 432]/ImagingBBox null>>setpagedevice"
+*PageSize 4x6.Fullbleed/4 x 6 in (Borderless): "<</PageSize[288 432]/ImagingBBox null>>setpagedevice"
 *PageSize Letter/US Letter: "<</PageSize[612 792]/ImagingBBox null>>setpagedevice"
 *CloseUI: *PageSize
 
@@ -38,6 +39,7 @@
 *OrderDependency: 10 AnySetup *PageRegion
 *DefaultPageRegion: 4x6
 *PageRegion 4x6/4 x 6 in: "<</PageSize[288 432]/ImagingBBox null>>setpagedevice"
+*PageRegion 4x6.Fullbleed/4 x 6 in (Borderless): "<</PageSize[288 432]/ImagingBBox null>>setpagedevice"
 *PageRegion Letter/US Letter: "<</PageSize[612 792]/ImagingBBox null>>setpagedevice"
 *CloseUI: *PageRegion
 
@@ -45,9 +47,11 @@
 *% top 3 mm, bottom 5 mm), in points from the bottom left.
 *DefaultImageableArea: 4x6
 *ImageableArea 4x6/4 x 6 in: "9.6 14.16 278.4 423.6"
+*ImageableArea 4x6.Fullbleed/4 x 6 in (Borderless): "0 0 288 432"
 *ImageableArea Letter/US Letter: "18.12 14.16 594.12 783.6"
 *DefaultPaperDimension: 4x6
 *PaperDimension 4x6/4 x 6 in: "288 432"
+*PaperDimension 4x6.Fullbleed/4 x 6 in (Borderless): "288 432"
 *PaperDimension Letter/US Letter: "612 792"
 
 *OpenUI *MediaType/Media Type: PickOne

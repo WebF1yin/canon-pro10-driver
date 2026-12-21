@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -52,14 +53,45 @@ typedef struct {
   unsigned char media_code;     /* ESC (P byte 4: Pro Platinum, as Canon sends it */
   unsigned char p_byte7;        /* ESC (p byte 7, as Canon sends it */
   int left, right, top, bottom; /* 1/600 in */
+  int bl_left, bl_right, bl_top, bl_bottom;  /* borderless: ink past each edge, 1/600 in
+                                                (0: no borderless capture of this size yet) */
   const float *lut, *black;
 } pro10_size_t;
 
 static const pro10_size_t SIZES[] = {
-  {"4x6", 288, 432, 0x34, 0x33, 0x00, 80, 80, 70, 118, pro10_lut_4x6, pro10_black_4x6},
-  {"Letter", 612, 792, 0x0d, 0x43, 0x07, 151, 149, 70, 118, pro10_lut_letter,
-   pro10_black_letter},
+  {"4x6", 288, 432, 0x34, 0x33, 0x00, 80, 80, 70, 118, 66, 67, 47, 119,
+   pro10_lut_4x6, pro10_black_4x6},
+  {"Letter", 612, 792, 0x0d, 0x43, 0x07, 151, 149, 70, 118, 0, 0, 0, 0,
+   pro10_lut_letter, pro10_black_letter},
 };
+
+/* Where the printer puts ink, in 1/600 in from the paper's top left corner. */
+typedef struct {
+  int borderless;
+  int paper_w, paper_h;
+  int left, top;          /* negative when borderless */
+  int area_w, area_h;
+} geom_t;
+
+static geom_t geometry(const pro10_size_t *s, int borderless)
+{
+  geom_t g;
+  g.borderless = borderless;
+  g.paper_w = s->w_pt * 600 / 72;
+  g.paper_h = s->h_pt * 600 / 72;
+  if (borderless) {
+    g.left = -s->bl_left;
+    g.top = -s->bl_top;
+    g.area_w = g.paper_w + s->bl_left + s->bl_right;
+    g.area_h = g.paper_h + s->bl_top + s->bl_bottom;
+  } else {
+    g.left = s->left;
+    g.top = s->top;
+    g.area_w = g.paper_w - s->left - s->right;
+    g.area_h = g.paper_h - s->top - s->bottom;
+  }
+  return g;
+}
 
 /* ------------------------------------------------------------------------ */
 /* Output                                                                    */
@@ -112,11 +144,9 @@ static void job_start(void)
   out("\x1b[K\x02\x00\x00\x0f", 7);                        /* reset */
 }
 
-static void page_start(const pro10_size_t *s)
+static void page_start(const pro10_size_t *s, const geom_t *g)
 {
   unsigned char p[46];
-  int paper_w = s->w_pt * 600 / 72, paper_h = s->h_pt * 600 / 72;
-  int area_w = paper_w - s->left - s->right, area_h = paper_h - s->top - s->bottom;
 
   out("\x1b(b\x01\x00\x01", 6);                            /* compression on */
   out("\x1b(c\x03\x00\x30\x1e\x02", 8);                    /* colour, Pro Platinum, std */
@@ -126,16 +156,18 @@ static void page_start(const pro10_size_t *s)
     out(c < 9 ? "\x02\x00\x04" : "\x02\x00\x03", 3);
 
   memset(p, 0, sizeof p);                                  /* ESC (p: geometry */
-  put16be(p + 0, (area_h + 9) / 10);                       /* 1/60 in, rounded up */
-  put16be(p + 4, (area_w + 9) / 10);
-  p[7] = s->p_byte7;
+  if (!g->borderless) {                                    /* 0 when borderless */
+    put16be(p + 0, (g->area_h + 9) / 10);                  /* 1/60 in, rounded up */
+    put16be(p + 4, (g->area_w + 9) / 10);
+    p[7] = s->p_byte7;
+  }
   put16be(p + 12, 600);
-  put32be(p + 14, s->left);
-  put32be(p + 18, s->top);
-  put32be(p + 22, area_w);
-  put32be(p + 26, area_h);
-  put32be(p + 38, paper_w);
-  put32be(p + 42, paper_h);
+  put32be(p + 14, (unsigned long)(long)g->left);           /* two's complement */
+  put32be(p + 18, (unsigned long)(long)g->top);
+  put32be(p + 22, g->area_w);
+  put32be(p + 26, g->area_h);
+  put32be(p + 38, g->paper_w);
+  put32be(p + 42, g->paper_h);
   out("\x1b(p\x2e\x00", 5);
   out(p, sizeof p);
 
@@ -340,6 +372,18 @@ static const pro10_size_t *find_size(const cups_page_header2_t *h)
   return NULL;
 }
 
+/* A borderless page size ("<size>.Fullbleed", Adobe's name, which the PPD
+   uses; CUPS also knows "<size>.Borderless"), or, from a rasterizer that
+   doesn't name sizes, an imaging box that is the whole page. */
+static int wants_borderless(const cups_page_header2_t *h)
+{
+  const char *dot = strrchr(h->cupsPageSizeName, '.');
+  if (h->cupsPageSizeName[0])
+    return dot && (!strcasecmp(dot, ".Fullbleed") || !strcasecmp(dot, ".Borderless"));
+  return h->cupsImagingBBox[2] > 0 && h->cupsImagingBBox[0] < 0.5f && h->cupsImagingBBox[1] < 0.5f
+         && h->cupsImagingBBox[2] > h->PageSize[0] - 0.5f && h->cupsImagingBBox[3] > h->PageSize[1] - 0.5f;
+}
+
 static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk)
 {
   const pro10_size_t *s = find_size(h);
@@ -356,8 +400,13 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
     return -1;
   }
   int W = h->cupsWidth, H = h->cupsHeight;
-  int paper_w = s->w_pt * 600 / 72, paper_h = s->h_pt * 600 / 72;
-  int plane_w = (paper_w - s->left - s->right) * 2, plane_h = (paper_h - s->top - s->bottom) * 2;
+  int borderless = wants_borderless(h);
+  if (borderless && !s->bl_bottom) {
+    fprintf(stderr, "WARNING: rastertopro10: no borderless %s yet, printing with borders\n", s->name);
+    borderless = 0;
+  }
+  geom_t g = geometry(s, borderless);
+  int plane_w = g.area_w * 2, plane_h = g.area_h * 2;
   /* Where the raster starts on the paper, in dots: the corner for a whole-page
      raster, else the imaging box (Ghostscript renders only the printable area). */
   int rx0 = 0, ry0 = 0;
@@ -370,7 +419,7 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
     rx0 = (int)(l * DPI_IN * SCALE / 72 + 0.5);
     ry0 = (int)((h->PageSize[1] - t) * DPI_IN * SCALE / 72 + 0.5);
   }
-  int ox = s->left * 2 - rx0, oy = s->top * 2 - ry0;       /* printable area in raster dots */
+  int ox = g.left * 2 - rx0, oy = g.top * 2 - ry0;         /* printable area in raster dots */
   int bpl = (plane_w + 3) / 4;                             /* 2-bit packed line */
 
   unsigned char *row = malloc(h->cupsBytesPerLine);
@@ -385,6 +434,8 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
   }
   for (int X = 0; X < plane_w; X++) {
     int x = X + ox < 0 ? -1 : (X + ox) / SCALE;
+    if (borderless)                                        /* edge pixels fill the overspill */
+      x = x < 0 ? 0 : x >= W ? W - 1 : x;
     xmap[X] = x < W ? x : -1;
   }
   int lut_of[NCHAN];                                       /* ESC (L channel -> table ink */
@@ -393,13 +444,15 @@ static int print_page(cups_raster_t *ras, const cups_page_header2_t *h, int hawk
     lut_of[c] = p ? (int)(p - PRO10_LUT_CHANNELS) : -1;    /* K: not used on glossy */
   }
 
-  page_start(s);
+  page_start(s, &g);
   int cur = -1, have = 0;                                  /* last raster row read; amounts valid */
   int rounds = (plane_h + LINES - 1) / LINES, started = 0, pending = 0;
   for (int r = 0; r < rounds; r++) {
     for (int c = 0; c < NCHAN; c++) { blocks[c].len = 0; blocks[c].inked = 0; }
     for (int l = 0; l < LINES; l++) {
       int Y = r * LINES + l, y = Y + oy < 0 ? -1 : (Y + oy) / SCALE;
+      if (borderless)
+        y = y < 0 ? 0 : y >= H ? H - 1 : y;
       int valid = Y < plane_h && y >= 0 && y < H;
       while (valid && cur < y) {
         if (cupsRasterReadPixels(ras, row, h->cupsBytesPerLine) != h->cupsBytesPerLine) {
