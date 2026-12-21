@@ -7,8 +7,8 @@ measure, per channel, the mean dot level over the patch centre: 0 = no ink,
 number is "ink amount in level-1 dot units" and is what the table stores.
 
 The cube was printed on Letter in the first exploratory jobs, whose ESC (P media
-byte is 0x43: some paper setting other than Pro Platinum (0x33 on every size,
-batch 02), still unidentified. Its colour inks match Pro Platinum's, but its
+byte is 0x43: Photo Paper Pro Platinum N (batch 02 part D), not Pro Platinum
+(0x33 on every size, batch 02). Its colour inks match Pro Platinum's, but its
 Chroma Optimizer (P, Q) table does not. derive_4x6() makes the Pro Platinum table
 (fitted on 4x6, and Pro Platinum Letter matches it too):
   - P, Q at every node from a linear fit (Letter P, Q, total colour ink,
@@ -25,7 +25,7 @@ CO refit needed (same paper size), exact black handled as above. P is packed
 (3 pixels of 6 levels per byte); its level is counted the same way.
 
 Usage:  uv run tools/canon_lut.py [CAPTURE.prn]
-Output: data/canon_proplat_std_cube9.npz (as measured, Letter, media 0x43) and
+Output: data/canon_proplat_std_cube9.npz (as measured, Letter, Pro Platinum N) and
         data/canon_proplat_std_4x6.npz (derived): levels (9,), channels (str),
         amount (9,9,9,nch) float32; lvl2 share of inked pixels at level >= 2;
         black (nch,) for exact (0,0,0) in the 4x6 table;

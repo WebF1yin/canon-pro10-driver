@@ -11,7 +11,7 @@ borderless capture of the same size (..._<size>-bl.prn). It prints:
     tray, resolution or ink format would need driver work first);
   - which Canon table matches the ink on the chart's 33 patches: the driver's Pro
     Platinum table (measured on 4x6), or the one from the first exploratory Letter
-    jobs, whose ESC (P media byte 0x43 came from another paper setting. They differ
+    jobs, whose ESC (P media byte 0x43 is Photo Paper Pro Platinum N. They differ
     in the Chroma Optimizer (P, Q). Plus Glossy II jobs are matched to its 4x6 table;
   - the line for SIZES in tools/make_sizes.py, which writes the C filter's table
     and the PPD's sizes.
@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "captures/2026-12-20/primaries__proplat__std__a.prn"   # what the driver sends
 GLOSSY2_TABLES = {"glossy2_4x6": ROOT / "data/canon_glossy2_std_4x6.npz"}  # ESC (c 1d: no C table yet
 TABLES = {"4x6": ROOT / "data/canon_proplat_std_4x6.npz",          # Pro Platinum, every size so far
-          "media43": ROOT / "data/canon_proplat_std_cube9.npz"}     # the 0x43 jobs: paper unknown
+          "media43": ROOT / "data/canon_proplat_std_cube9.npz"}     # 0x43: Pro Platinum N
 
 # PPD names (Adobe / CUPS, so CUPS maps them to PWG names) for the PRO-10's sizes.
 # testimages make_sizes: 33 patches on the 9-level table's nodes, 6 columns.

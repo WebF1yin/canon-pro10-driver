@@ -63,24 +63,38 @@ with no white edges), and Canon's default enlargement. **Needs:** the slider.
 
 ## Media types (driver names)
 
-| Media type | Borderless | Margins | Advertised over IPP | Captured |
-|---|---|---|---|---|
-| Photo Paper Pro Platinum | yes | standard | yes | 4x6, Letter |
-| Photo Paper Plus Glossy II | yes | standard | yes | 4x6 |
-| Photo Paper Pro Luster | yes | standard | yes | |
-| Photo Paper Plus Semi-gloss | yes | standard | yes | |
-| Matte Photo Paper | yes | standard | | 4x6 |
-| Plain Paper | no | standard | ("stationery") | 4x6 |
-| Photo Paper Pro Premium Matte | no | 30 mm | | |
-| Fine Art "Museum Etching" | no | 30 mm | | |
-| Premium Fine Art Smooth | no | 30 mm | | |
-| Other Fine Art Paper 1 / 2 | no | 30 mm | | |
-| Other Glossy Paper | ? | standard | | |
-| Other Glossy Paper (Wide Margins) | no | 30 mm | | |
-| Canvas | no | 30 mm | | |
-| Printable disc | no | disc | | |
+Canon's driver 1.06 menu, in its order (batch 02 part D; the setup bytes of each are
+in [protocol/README.md](protocol/README.md)). Borderless: Canon's spec; "?" where
+neither the spec nor a capture says. The driver's own choices: what it switched to
+when the paper was picked (quality, size, paper source).
 
-Plain, fine-art and canvas media use Matte Black; Matte Photo Paper uses Photo Black.
+| Menu | Media type | Borderless | Margins | Driver's own choices | Captured |
+|---|---|---|---|---|---|
+| | Plain Paper | no | standard | | Letter; ramps, primaries |
+| Photo Papers | Photo Paper Plus Glossy II | yes | standard | | most sizes; 4x6 colour cube |
+| | Photo Paper Pro Platinum N | ? | standard | | Letter; Letter colour cube |
+| | Photo Paper Pro Platinum | yes | standard | | every size; 4x6 colour cube |
+| | Photo Paper Pro Crystal Grade | ? | standard | High | Letter |
+| | Photo Paper Pro Luster | yes | standard | | Letter, 4x6 |
+| | Photo Paper Plus Semi-gloss | yes | standard | | Letter, 4x6 |
+| | Matte Photo Paper | yes | standard | | Letter; 4x6 ramps |
+| | Other Glossy Paper (Wide Margins) | no | 30 mm | High, Art 30 size | Letter |
+| | Other Glossy Paper | ? | standard | High | Letter |
+| Fine Art Papers | Fine Art "Museum Etching" | no | 30 mm | Art 30 size, manual feed | Letter |
+| | Photo Paper Pro Premium Matte | no | 30 mm | High, Art 30 size, manual feed | Letter |
+| | Premium Fine Art Smooth | no | 30 mm | High, Art 30 size, manual feed | Letter |
+| | Premium Fine Art Rough | no | 30 mm | High, Art 30 size, manual feed | Letter |
+| | Other Fine Art Paper 1 | no | 30 mm | High, Art 30 size | Letter |
+| | Other Fine Art Paper 2 | no | 30 mm | High, Art 30 size | Letter |
+| | Canvas | no | 30 mm | High, Art 30 size, manual feed | Letter |
+| Hagaki | Hagaki A, Ink Jet Hagaki, Hagaki | ? | standard | | Hagaki |
+| Other Papers | Printable disc (recommended), (others) | no | disc | disc tray | disc |
+
+Over IPP the printer advertises only Pro Platinum, Glossy II, Luster, Semi-gloss and
+plain paper ("stationery").
+
+Plain, fine-art, canvas, Hagaki and Hagaki A use Matte Black; Matte Photo Paper, Ink
+Jet Hagaki and discs use Photo Black.
 At Standard quality the photo papers other than Pro Platinum print at 600 dpi with
 4-bit inks and the Chroma Optimizer in the packed `24 00 06` code (decoded: see
 [protocol/README.md](protocol/README.md)).

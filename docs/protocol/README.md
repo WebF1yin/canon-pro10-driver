@@ -30,7 +30,7 @@ ESC (d <ydpi BE16> <xdpi BE16>
 ESC (t 80 80 01 + 11 slots    ink formats (table below)
 ESC (p [46]                   geometry (below)
 ESC (P 00 <size> 00 <media> 01 00 01 00 ff
-ESC (l 34 <media> 00          34 = model_id 3 << 4 | slot 4 (rear tray)
+ESC (l 34 <media> 00          34 = model_id 3 << 4 | slot 4 (rear tray; 36 manual, 3a disc)
 ESC (q 01, ESC (I 01, ESC (J <lines/block>, ESC (m 00, ESC (r 62 00
 ESC (e <n BE16>               skip n *blocks* (top margin and blank bands)
 ESC (L <channel letters>
@@ -44,22 +44,70 @@ A blank page (job #1) has the full header and no raster commands at all.
 
 ### Media modes
 
-| Media | `(c` | `(l` | `(P` media | dpi | lines/block | `ESC (t` slots | `ESC (L` |
-|---|---|---|---|---|---|---|---|
-| Pro Platinum | `30 1e 02` | `34 24 00` | `33` | 1200 | 16 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` |
-| Glossy II | `30 1d 02` | `34 23 00` | `32` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
-| Glossy II, High | `30 1d 03` | `34 23 00` | `32` | 1200 | 16 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` |
-| Pro Luster | `30 25 02` | `34 28 00` | `3f` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
-| Plus Semi-gloss | `30 1a 02` | `34 1f 00` | `2a` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
-| Matte | `30 0a 02` | `34 10 00` | `1c` | 600 | 8 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` |
-| Plain | `30 00 02` | `34 00 00` | `00` | 600 | 8 | 10 × `24 00 06`, empty | `CMYKcmRkHP` |
-| Plain, Fast | `30 00 01` | `34 00 00` | `00` | 600 | 8 | header `80 00 01`, 4 × `01 00 02` | `CMYK` |
+Every Media Type in Canon's driver 1.06, in its menu order (batch 02 part D: Letter,
+or the size the driver asked for; Hagaki and disc types on their own sizes). Black:
+which black ink carries the black. CO: Chroma Optimizer channels used.
 
-- The `(c`/`(l`/`(P` media codes are **exactly Gutenprint's existing entries**
-  `PhotoProPlat`, `PhotoPlusGloss2`, `PhotopaperMatte` and `Plain`. The media
-  code follows the paper setting, not the size: Pro Platinum sends `33` on all
-  23 sizes (batch 02). The `43` in the first exploratory Letter jobs came from
-  some other paper setting, not yet identified.
+| Media | `(c` | `(l` | `(P` media | dpi | `ESC (t` slots | `ESC (L` | Black | CO |
+|---|---|---|---|---|---|---|---|---|
+| Plain Paper | `30 00 02` | `34 00 00` | `00` | 600 | 10 × `24 00 06`, empty | `CMYKcmRkHP` | K | none |
+| Plain, Fast | `30 00 01` | `34 00 00` | `00` | 600 | header `80 00 01`, 4 × `01 00 02` | `CMYK` | K | none |
+| Photo Paper Plus Glossy II | `30 1d 02` | `34 23 00` | `32` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | k | P |
+| Glossy II, High | `30 1d 03` | `34 23 00` | `32` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | k | P, Q |
+| Photo Paper Pro Platinum N | `30 1e 02` | `34 24 00` | `43` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | k | P, Q |
+| Photo Paper Pro Platinum | `30 1e 02` | `34 24 00` | `33` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | k | P, Q |
+| Photo Paper Pro Crystal Grade | `30 1e 03` | `34 24 00` | `a3`, `ESC (U` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | k | P, Q |
+| Photo Paper Pro Luster | `30 25 02` | `34 28 00` | `3f` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | k | P |
+| Photo Paper Plus Semi-gloss | `30 1a 02` | `34 1f 00` | `2a` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | k | P |
+| Matte Photo Paper | `30 0a 02` | `34 10 00` | `1c` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | k | none |
+| Other Glossy Paper (Wide Margins) | `30 23 03` | `34 2c 00` | `40` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | k | P, Q |
+| Other Glossy Paper | `30 24 03` | `34 2d 00` | `3d` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | k | P, Q |
+| Fine Art "Museum Etching" | `30 14 02` | `36 19 00` | `31` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | K | none |
+| Photo Paper Pro Premium Matte | `30 23 03` | `36 2a 10` | `42`, `ESC (U` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | K | none |
+| Premium Fine Art Smooth | `30 23 03` | `36 2a 00` | `9e`, `ESC (U` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | K | none |
+| Premium Fine Art Rough | `30 23 03` | `36 2a 10` | `a9`, `ESC (U` | 1200 | 9 × `02 00 04`, 2 × `02 00 03` | `CMYKcmRkHPQ` | K | none |
+| Other Fine Art Paper 1 | `30 21 03` | `34 2a 00` | `3a` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | K | none |
+| Other Fine Art Paper 2 | `30 22 03` | `34 2b 00` | `3b` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | K | none |
+| Canvas | `30 19 03` | `36 1e 00` | `2d` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | K | none |
+| Hagaki A | `30 08 02` | `34 09 00` | `38` | 600 | 10 × `24 00 06`, empty | `CMYKcmRkHP` | K | none |
+| Ink Jet Hagaki | `30 0d 02` | `34 09 00` | `1b` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | k | none |
+| Hagaki | `30 08 02` | `34 09 00` | `07` | 600 | 10 × `24 00 06`, empty | `CMYKcmRkHP` | K | none |
+| Printable disc (recommended) | `30 0c 02` | `3a 12 00` | `1f` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | k | none |
+| Printable disc (others) | `30 0c 02` | `3a 12 00` | `20` | 600 | 9 × `04 00 10`, `24 00 06`, empty | `CMYKcmRkHP` | k | none |
+
+Lines per block (`ESC (J`) are 16 at 1200 dpi, 8 at 600 dpi. In the 1200 dpi modes
+without CO the P and Q channels carry no lines; likewise the unused black.
+
+- Gutenprint already has the codes of Plain, Glossy II, Pro Platinum, Luster,
+  Semi-gloss, Matte, Museum Etching, Canvas, the three Hagaki types and both disc
+  types (from other Canon models). Pro Platinum N, Crystal Grade, Premium Matte,
+  Premium Fine Art Smooth and Rough, Other Glossy Paper (both) and Other Fine Art
+  Paper 1 and 2 are new. `(c` byte 2 is not unique: `23` serves Other Glossy (Wide
+  Margins), Premium Matte and both Premium Fine Art papers; `(P` media is.
+- The media code follows the paper setting, not the size: Pro Platinum sends `33` on
+  all 23 sizes (batch 02). The `43` in the first exploratory Letter jobs is **Photo
+  Paper Pro Platinum N**.
+- **The driver picks quality, tray and size for some papers.** Quality High (`(c`
+  byte 3 `03`) for Crystal Grade, both Other Glossy, Premium Matte, both Premium Fine
+  Art, both Other Fine Art and Canvas; the Art Paper Margin 30 size for Other Glossy
+  (Wide Margins) and every Fine Art Papers entry; the manual feed slot for Museum
+  Etching, Premium Matte, both Premium Fine Art and Canvas.
+- **`ESC (l` byte 0 is the paper source:** `34` rear tray, `36` manual feed slot,
+  `3a` disc tray (Gutenprint's model_id 3 << 4 | slot 4, 6, 0xa). Byte 1 is the media;
+  byte 2 is `10` on Premium Matte and Premium Fine Art Rough, `00` otherwise
+  (meaning unknown).
+- **`ESC (U`** (not in Gutenprint): one per job on Crystal Grade, Premium Matte and
+  both Premium Fine Art papers, 1691 bytes, between `ESC (m` and `ESC (r`. Its bytes
+  look random (encrypted or compressed). The raster does not depend on it: Crystal
+  Grade's raster is byte-identical to Pro Platinum N's, which has no `ESC (U`.
+- **Papers that share a raster** (byte-identical planes, different setup bytes):
+  Pro Platinum N and Crystal Grade; Luster and Semi-gloss; Museum Etching and Other
+  Fine Art Paper 1; Canvas and Other Fine Art Paper 2; Premium Fine Art Smooth and
+  Rough; Hagaki and Hagaki A. Within a pair only the setup bytes differ; what the
+  printer does differently with them is not known. Museum Etching gives the same
+  raster at Standard as Other Fine Art Paper 1 at High.
+- **Disc:** `ESC (P` size `5c`, page 3572 × 7560 (1/600 in, 151 × 320 mm), the
+  standard margins.
 - `(c` byte 3 is the quality: `01` Fast, `02` Standard, `03` High. Canon's driver
   offers only these three, and Fast only on Plain paper. Byte 1 is `32` for
   Grayscale Printing (`30` otherwise); on Plain it still uses the colour inks.
@@ -179,14 +227,14 @@ raster block, `F` alone = all lines blank). Gutenprint sends `ESC (F` with a
 | C | Cyan [P] | dark tones of gray ramp; green/blue patches; not in highlights |
 | M | Magenta [P] | single_magenta, red, blue |
 | Y | Yellow [P] | single_yellow is ~100 % Y |
-| K | **Matte Black** [P] | plain paper only (single_black/plain is ~100 % K); empty on glossy and on Matte Photo Paper |
+| K | **Matte Black** [P] | plain, fine-art, canvas, Hagaki and Hagaki A (single_black/plain is ~100 % K); empty on the photo papers, Matte Photo Paper, Ink Jet Hagaki and discs |
 | c | Photo Cyan [P] | highlights of gray ramp; sRGB cyan is mostly c |
 | m | Photo Magenta [P] | highlights; skin tones |
 | R | Red [P] | single_red: R 0.28, M 0.18 |
-| k | **Photo Black** [P] | single_black on Pro Platinum is pure k; also used on Matte Photo Paper (!) |
+| k | **Photo Black** [P] | single_black on Pro Platinum is pure k; every photo paper, also Matte Photo Paper (!), Ink Jet Hagaki and discs |
 | H | Gray [P] | single_gray50 is mostly H; gray ramp midtones |
-| P | Chroma Optimizer, layer 1 [P] | glossy media only (Pro Platinum, Glossy II); none on matte or plain |
-| Q | Chroma Optimizer, layer 2 [P] | Pro Platinum only |
+| P | Chroma Optimizer, layer 1 [P] | glossy media only (the Photo Papers menu but Matte); none on matte, fine art, plain, Hagaki or discs |
+| Q | Chroma Optimizer, layer 2 [P] | glossy media in the 1200 dpi modes (Pro Platinum, N, Crystal Grade, Other Glossy, Glossy II High) |
 
 Uppercase = full-strength ink, lowercase = light/photo version, as in Gutenprint.
 
@@ -226,8 +274,8 @@ pure black uses level 2.
 
 **Canon's full colour table [P]** (`rgb_cube9` capture: 729 patches, R, G, B each
 in 0, 32 … 224, 255; measured by `tools/canon_lut.py`, stored as mean dot level per
-channel in `data/canon_proplat_std_cube9.npz`; printed on Letter with media byte `0x43`,
-see the Chroma Optimizer point below):
+channel in `data/canon_proplat_std_cube9.npz`; printed on Letter as Photo Paper Pro
+Platinum N, media byte `0x43`, see the Chroma Optimizer point below):
 
 - **Smooth enough for a 9-level cube.** Tetrahedral interpolation of it predicts
   Canon's own 4x6 gray ramp and colour ramps (steps between the nodes) within 0.7%
@@ -244,8 +292,8 @@ see the Chroma Optimizer point below):
   their P/Q table differs from Pro Platinum's: gray 128 gets P 19, Q 25 there, but
   P 32, Q 19 on Pro Platinum. The colour inks are the same. Pro Platinum sends `0x33`
   on Letter as on 4x6 and uses the 4x6 P/Q table (batch 02 media check,
-  `captures/2026-12-21/sizes__proplat__std__letter.prn`), so `0x43` was some other
-  paper setting; batch 02 part D should name it. Plus Glossy II likewise uses one
+  `captures/2026-12-21/sizes__proplat__std__letter.prn`); `0x43` is Photo Paper Pro
+  Platinum N (batch 02 part D). Plus Glossy II likewise uses one
   table on every size (part A, first run). P + Q stays near 50% through the midtones. P/Q are per pixel (flat inside a
   patch, nothing in the white gaps).
 - **Halftone: not a tiled matrix.** In a flat area, dot positions repeat only weakly
@@ -341,7 +389,7 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
 - Which part of the XML wrapper is needed (StartJob, ModeShift ijmode=1,
   EndJob)? Only matters if Gutenprint's existing strings ever need changing.
 - **Black on Matte Photo Paper:** Canon's driver sends it in `k` (Photo Black)
-  and leaves `K` empty. Either the printer routes `k` to Matte Black when the
+  and leaves `K` empty, though it uses `K` on every fine-art paper. Either the printer routes `k` to Matte Black when the
   media code is matte, or Canon really uses Photo Black on that paper. A real
   print would settle it (Matte Black looks much deeper on matte paper).
 - How much ink each `24 00 06` level puts down (the code itself is solved,
@@ -356,11 +404,10 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
   at 50% coverage close to level 1 solid (suggests drop count, not drop size).
   Level 3 prints although Canon never sends it. Measure, don't guess, once there
   is a way to measure.
-- Which paper setting sends `ESC (P` media `43` (seen only in the first
-  exploratory Letter jobs; batch 02 part D should show it).
 - How the CO amount is computed, and what the driver's Chroma Optimizer
   setting (Auto / Overall) changes.
-- Fine-art media codes (batch 02 part D).
+- What `ESC (U` holds, and what `ESC (l` byte 2 (`10` on Premium Matte and Premium
+  Fine Art Rough) changes.
 - Gutenprint's CUPS filter with `StpiShrinkOutput=Crop` or `Expand` gives an
   all-black page on the PRO-10 (k everywhere). The default, Shrink, works but
   scales a 4x6 page unevenly (0.931 × 0.944) into the printable area. Generic
