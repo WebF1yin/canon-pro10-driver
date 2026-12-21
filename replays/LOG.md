@@ -163,10 +163,49 @@ passes shades dark first (see docs/gutenprint-notes.md, bug 1). Rendered with
 - `replays/L_gp_grayramp_gray_ink.prn`, 2681652 bytes, sha256 `c3e0b5187153482d…`. Job 42.
 - Expected from the job data: highlights c/m/Y, H rising to 76% at step 13, k taking
   over from step 14, pure black k 100%. Monotonic.
-- Result: (pending photo)
+- Result: **printed** (photo `photos/2026-12-20_L.jpg`). Smooth, monotonic and
+  neutral-looking, but too dark through the midtones, with a visible jump between
+  178 and 166 (where H starts). Gutenprint's tone curve is not Canon's.
 
 ## R17 — M: primaries through the Linux chain, shade fix
 
 - `replays/M_gp_primaries_shadefix.prn`, 3069783 bytes, sha256 `f375880321a239b5…`. Job 43.
 - Green now gets C 100% (was 56%, wrapped). Saturated patches still use 100% dark ink.
+- Result: **printed** (photo `photos/2026-12-20_M.jpg`). Every ink prints, but the page is
+  dark and oversaturated: blue is near black, cyan a medium blue, grays too dark.
+  Saturated colours carry about 200% ink where Canon uses 100–160%.
+
+# Series 5: Canon's colour table (2026-12-20)
+
+Canon's own RGB -> ink table, measured from the 729-patch cube capture
+(`tools/canon_lut.py` -> `data/canon_proplat_std_4x6.npz`), applied by
+`tools/pro10re/color.py`: tetrahedral interpolation, then an ordered blue-noise
+dither (level 1 first, level 2 only above 100%). Against Canon's own 4x6 gray
+ramp and colour ramps the interpolated ink amounts are within 0.7% on average.
+Chroma Optimizer (P, Q) is fitted, about 3% rms. Built with
+`uv run tools/make_replays.py N O P`; Q with `tools/gp_job.sh`.
+
+## R18 — N: seam test, gray ramp
+
+- `replays/N_seam_gray_ramp.prn`, 7218105 bytes, sha256 `c3c371de74fd3ef1…`.
+- Canon's capture, the right half of every patch re-rendered by us. Any step at the
+  seam is a difference from Canon (ink amount or dither).
+- Result: (pending photo)
+
+## R19 — O: seam test, colour ramps
+
+- `replays/O_seam_color_ramps.prn`, 8302091 bytes, sha256 `acb28263356ffedc…`.
+- Result: (pending photo)
+
+## R20 — P: ColorChecker, Canon's table
+
+- `replays/P_colorchecker_canon_table.prn`, 26511690 bytes, sha256 `566020b13adfbcd6…`.
+- testimages `colorchecker` (the card's 24 sRGB values), turned a quarter turn on the page.
+  To be photographed next to the real card and measured with `tools/photo_check.py`.
+- Result: (pending photo)
+
+## R21 — Q: ColorChecker, current Gutenprint
+
+- `replays/Q_gp_colorchecker.prn`, 11100279 bytes, sha256 `063d0dfb7400d8f2…`.
+- The same chart through `tools/gp_job.sh` (Gutenprint's own colour, Shrink placement), for comparison.
 - Result: (pending photo)

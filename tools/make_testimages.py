@@ -110,6 +110,31 @@ def make_rgb_cube9():
     return im
 
 
+# X-Rite ColorChecker Classic, sRGB (D65) values as published by X-Rite for the
+# post-2014 formulation, in chart order (row by row, dark skin first).
+COLORCHECKER = [
+    (115, 82, 68), (194, 150, 130), (98, 122, 157), (87, 108, 67), (133, 128, 177), (103, 189, 170),
+    (214, 126, 44), (80, 91, 166), (193, 90, 99), (94, 60, 108), (157, 188, 64), (224, 163, 46),
+    (56, 61, 150), (70, 148, 73), (175, 54, 60), (231, 199, 31), (187, 86, 149), (8, 133, 161),
+    (243, 243, 242), (200, 200, 200), (160, 160, 160), (122, 122, 121), (85, 85, 85), (52, 52, 52),
+]
+
+
+def make_colorchecker():
+    """The 24 ColorChecker patches, 6 x 4 as on the card, 0.65 in each.
+
+    Drawn landscape, then turned a quarter turn anticlockwise onto the portrait
+    page: turn the print a quarter turn clockwise to lay it out like the card.
+    """
+    size, gap = PPI * 65 // 100, PPI // 10
+    land = Image.new("RGB", (H, W), WHITE)
+    d = ImageDraw.Draw(land)
+    x0 = (H - (6 * size + 5 * gap)) // 2
+    y0 = (W - (4 * size + 3 * gap)) // 2
+    grid(d, COLORCHECKER, cols=6, size=size, gap=gap, x0=x0, y0=y0)
+    return land.rotate(90, expand=True)
+
+
 def make_single(rgb):
     im, d = page()
     x0, y0 = (W - PPI) // 2, (H - PPI) // 2
@@ -132,6 +157,7 @@ def main() -> None:
         "color_ramps": make_color_ramps(),
         "geometry": make_geometry(),
         "rgb_cube9": make_rgb_cube9(),
+        "colorchecker": make_colorchecker(),
     }
     for name in ("black", "cyan", "magenta", "yellow", "red", "gray50"):
         images[f"single_{name}"] = make_single(PRIMARIES[name])

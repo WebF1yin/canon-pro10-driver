@@ -1,0 +1,135 @@
+"""RGB -> PRO-10 ink planes using Canon's own ink table (tools/canon_lut.py).
+
+Prototype of Canon's colour pipeline, outside Gutenprint:
+  1. RGB -> ink amount per channel by tetrahedral interpolation of the 9x9x9
+     table measured from Canon's driver (amount = mean dot level: 1.0 = a level-1
+     dot on every pixel, 1.66 = every pixel inked, two thirds at level 2).
+  2. Amount -> dot levels by an ordered blue-noise dither. Like Canon, level 1
+     fills first; level 2 replaces level-1 dots only above 100%.
+Each channel uses the same blue-noise tile at a different offset, so dots of
+different inks overlap about as often as chance (what Canon does for most pairs).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+LUT = ROOT / "data/canon_proplat_std_4x6.npz"
+NOISE = ROOT / "data/bluenoise128.npy"
+
+
+def load_lut(path: Path = LUT):
+    d = np.load(path)
+    return d["levels"].astype(np.float32), "".join(d["channels"]), d["amount"], d.get("black")
+
+
+def tetra(rgb: np.ndarray, levels: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """Tetrahedral interpolation. rgb (..., 3) 0-255, table (n, n, n, C) -> (..., C)."""
+    n = len(levels)
+    v = rgb.reshape(-1, 3).astype(np.float32)
+    i = np.clip(np.searchsorted(levels, v, side="right") - 1, 0, n - 2)
+    f = (v - levels[i]) / (levels[i + 1] - levels[i])
+    order = np.argsort(-f, axis=1)                     # walk the axes, largest fraction first
+    fs = np.take_along_axis(f, order, axis=1)
+    w = np.stack([1 - fs[:, 0], fs[:, 0] - fs[:, 1], fs[:, 1] - fs[:, 2], fs[:, 2]], axis=1)
+    out = np.zeros((len(v), table.shape[-1]), np.float32)
+    idx = i.copy()
+    out += w[:, :1] * table[idx[:, 0], idx[:, 1], idx[:, 2]]
+    rows = np.arange(len(v))
+    for k in range(3):
+        idx[rows, order[:, k]] += 1
+        out += w[:, k + 1:k + 2] * table[idx[:, 0], idx[:, 1], idx[:, 2]]
+    return out.reshape(*rgb.shape[:-1], table.shape[-1])
+
+
+def blue_noise(size: int = 128, sigma: float = 1.5, seed: int = 1) -> np.ndarray:
+    """Void-and-cluster threshold tile, ranks scaled to (0, 1)."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
+    dy, dx = np.minimum(yy, size - yy), np.minimum(xx, size - xx)
+    kern = np.exp(-(dy ** 2 + dx ** 2) / (2 * sigma ** 2)).astype(np.float64)
+    K = np.fft.fft2(kern)
+
+    def energy(b):
+        return np.fft.ifft2(np.fft.fft2(b) * K).real
+
+    def shifted(y, x):
+        return np.roll(np.roll(kern, y, 0), x, 1)
+
+    b = np.zeros((size, size), bool)
+    b.flat[rng.choice(size * size, size * size // 10, replace=False)] = True
+    E = energy(b)
+    while True:                                        # settle the initial pattern
+        c = np.unravel_index(np.argmax(np.where(b, E, -np.inf)), b.shape)
+        b[c] = False; E -= shifted(*c)
+        v = np.unravel_index(np.argmin(np.where(b, np.inf, E)), b.shape)
+        b[v] = True; E += shifted(*v)
+        if v == c:
+            break
+    rank = np.zeros((size, size), np.int64)
+    ones = int(b.sum())
+    b1, E1 = b.copy(), E.copy()
+    for r in range(ones - 1, -1, -1):                  # phase 1: remove tightest clusters
+        c = np.unravel_index(np.argmax(np.where(b1, E1, -np.inf)), b.shape)
+        b1[c] = False; E1 -= shifted(*c); rank[c] = r
+    for r in range(ones, size * size):                 # phases 2-3: fill largest voids
+        v = np.unravel_index(np.argmin(np.where(b, np.inf, E)), b.shape)
+        b[v] = True; E += shifted(*v); rank[v] = r
+    return ((rank + 0.5) / (size * size)).astype(np.float32)
+
+
+def noise_tile() -> np.ndarray:
+    if not NOISE.exists():
+        NOISE.parent.mkdir(parents=True, exist_ok=True)
+        np.save(NOISE, blue_noise())
+    return np.load(NOISE)
+
+
+# Per-channel offsets into the tile (any distinct, far-apart shifts will do).
+OFFSETS = {ch: ((37 * k) % 128, (71 * k + 19) % 128) for k, ch in enumerate("CMYKcmRkHPQ")}
+
+
+def dither(amount: np.ndarray, ch: str, max_level: int = 2) -> np.ndarray:
+    """Amount (H, W) in level-1 dot units -> dot levels 0..max_level."""
+    T = noise_tile()
+    oy, ox = OFFSETS[ch]
+    T = np.roll(T, (oy, ox), (0, 1))
+    h, w = amount.shape
+    T = np.tile(T, (-(-h // T.shape[0]), -(-w // T.shape[1])))[:h, :w]
+    out = (T < amount).astype(np.uint8)
+    for lv in range(2, max_level + 1):
+        out += T < amount - (lv - 1)
+    return out
+
+
+def separate(img: np.ndarray, lut=None) -> dict[str, np.ndarray]:
+    """RGB image (H, W, 3) uint8 -> {channel: amount (H, W) float32}."""
+    levels, chans, table, black = lut or load_lut()
+    flat = img.reshape(-1, 3)
+    uniq, inv = np.unique(flat, axis=0, return_inverse=True)
+    u = tetra(uniq, levels, table)
+    if black is not None:                  # Canon prints exact black as k only
+        u[(uniq == 0).all(1)] = black
+    amt = u[inv.ravel()].reshape(*img.shape[:2], -1)
+    return {ch: amt[..., j] for j, ch in enumerate(chans)}
+
+
+def render(img: np.ndarray, scale: int, offset: tuple[int, int], shape: tuple[int, int],
+           max_levels: dict[str, int] | None = None) -> dict[str, np.ndarray]:
+    """Separate an image, place it on the device grid and dither it.
+
+    scale: device dots per image pixel; offset: (y, x) dots cut from the top-left
+    (the printer's margins); shape: (height, width) of the planes.
+    """
+    amounts = separate(img)
+    planes = {}
+    for ch, a in amounts.items():
+        if not a.any():
+            continue
+        a = np.repeat(np.repeat(a, scale, 0), scale, 1)[offset[0]:, offset[1]:]
+        a = np.pad(a, ((0, max(0, shape[0] - a.shape[0])), (0, max(0, shape[1] - a.shape[1]))))
+        planes[ch] = dither(a[:shape[0], :shape[1]], ch, (max_levels or {}).get(ch, 2))
+    return planes

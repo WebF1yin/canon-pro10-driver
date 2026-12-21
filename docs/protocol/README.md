@@ -167,6 +167,32 @@ So the driver color-manages sRGB into the gamut: light inks carry the pale
 primaries, Red replaces most of the M+Y in reds, Gray carries neutrals, and only
 pure black uses level 2.
 
+**Canon's full colour table [P]** (`rgb_cube9` capture: 729 patches, R, G, B each
+in 0, 32 … 224, 255; measured by `tools/canon_lut.py`, stored as mean dot level per
+channel in `data/canon_proplat_std_cube9.npz`):
+
+- **Smooth enough for a 9-level cube.** Tetrahedral interpolation of it predicts
+  Canon's own 4x6 gray ramp and colour ramps (steps between the nodes) within 0.7%
+  ink on average. The one exception is the corner below:
+- **Exact black is special.** (0,0,0) is k only (166%: every pixel, two-thirds at
+  level 2) plus Q. Its neighbours are not: (0,0,32) is C 77, M 81, k 55; gray 13 is
+  C 17, M 13, Y 9, k 95, H 19. Canon special-cases pure black; near-black is a
+  rich black.
+- **Level 2 means "more than 100%".** A channel reaches level 2 only once every
+  pixel holds a level-1 dot (mean level > 1.0), except M, which starts some level-2
+  dots from about 0.7.
+- **Chroma Optimizer depends on paper size, not only colour.** Letter jobs carry
+  `ESC (P` media byte `0x43` and get a different P/Q table from 4x6 (`0x33`): gray 128
+  gets P 19, Q 25 on Letter, but P 32, Q 19 on 4x6. The colour inks are the same on
+  both. P + Q stays near 50% through the midtones. P/Q are per pixel (flat inside a
+  patch, nothing in the white gaps).
+- **Halftone: not a tiled matrix.** In a flat area, dot positions repeat only weakly
+  at 128 dots (10% agreement against 4% by chance), so this is most likely error
+  diffusion with a 128-dot threshold modulation, not an ordered dither we could copy.
+  Channels are coordinated for some pairs: Y dots avoid C (overlap 0.16× chance)
+  and H (0.08×). Other pairs overlap about as often as chance. P on its own is
+  strongly periodic (every third column).
+
 ## Printer facts [P] (IPP Get-Printer-Attributes, 2026-12-20)
 
 ```

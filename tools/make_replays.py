@@ -14,8 +14,14 @@
      only ESC (t and ESC (L swapped for Canon's 11-channel ones; F's raster
      in ESC (F framing; two k bars.
   J  H with Gutenprint's ESC (p bytes; three k bars.
+  N  Seam test, gray ramp: Canon's own capture, but the right half of every
+     patch re-rendered by pro10re.color (Canon's ink table + our blue-noise
+     dither). A visible step at the seam = a difference from Canon.
+  O  The same seam test on the six colour ramps.
+  P  ColorChecker chart (testimages make_colorchecker) rendered by
+     pro10re.color, for a photo next to the real card.
 
-Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J]   (default: D E) -> replays/*.prn
+Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J] [N] [O] [P]   (default: D E) -> replays/*.prn
 Deterministic: the same inputs give the same bytes (sha256 in replays/LOG.md).
 """
 
@@ -29,7 +35,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pro10re import stream, writer  # noqa: E402
+from pro10re import color, stream, writer  # noqa: E402
+import make_testimages  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 R1 = ROOT / "captures/2026-12-20/single_black__proplat__std__a.prn"
@@ -157,6 +164,58 @@ def test_j(planes: dict[str, np.ndarray]) -> bytes:
     return body.replace(_cmd(canon, b"\x1b(p"), _cmd(F_JOB.read_bytes(), b"\x1b(p"), 1)
 
 
+CAPTURES = ROOT / "captures/2026-12-20"
+# Canon 4x6 placement: image pixel (x, y) at 300 ppi lands on dot (4x - 160, 4y - 140).
+SCALE, OFFSET = DPI // make_testimages.PPI, (140, 160)
+
+
+def _fit(planes: dict[str, np.ndarray], shape: tuple[int, int]) -> dict[str, np.ndarray]:
+    out = {}
+    for ch, a in planes.items():
+        a = a[:shape[0], :shape[1]]
+        out[ch] = np.pad(a, ((0, shape[0] - a.shape[0]), (0, shape[1] - a.shape[1])))
+    return out
+
+
+def _label(planes: dict[str, np.ndarray], shape, text: str, y_in: float = 5.35) -> None:
+    k = planes.get("k", np.zeros(shape, np.uint8)).copy()
+    k[text_mask(shape, [(0.4, y_in, text, 60)])] = 1
+    planes["k"] = k
+
+
+def seam_planes(name: str, label: str) -> tuple[bytes, dict[str, np.ndarray]]:
+    """Canon's capture of make_<name>, right half of every patch ours."""
+    template = (CAPTURES / f"{name}__proplat__std__a.prn").read_bytes()
+    img = np.asarray(getattr(make_testimages, "make_" + name)())
+    canon = writer.planes_of(stream.parse(template))
+    shape = (dev(0, 5.6)[1], WIDTH_PX)
+    canon = _fit(canon, shape)
+    ours = color.render(img, SCALE, OFFSET, shape)
+    nonwhite = (img != 255).any(2)
+    half = np.zeros(nonwhite.shape, bool)
+    from canon_lut import runs
+    for a, b in runs(nonwhite.any(1), 5):
+        for c, d in runs(nonwhite.any(0), 5):
+            half[a:b, (c + d) // 2:d] = True
+    m = np.repeat(np.repeat(half, SCALE, 0), SCALE, 1)[OFFSET[0]:, OFFSET[1]:]
+    m = np.pad(m, ((0, max(0, shape[0] - m.shape[0])), (0, max(0, shape[1] - m.shape[1]))))
+    m = m[:shape[0], :shape[1]]
+    planes = {}
+    for ch in set(canon) | set(ours):
+        a = canon.get(ch, np.zeros(shape, np.uint8))
+        b = ours.get(ch, np.zeros(shape, np.uint8))
+        planes[ch] = np.where(m, b, a).astype(np.uint8)
+    _label(planes, shape, label)
+    return template, planes
+
+
+def colour_planes(img: np.ndarray, label: str) -> dict[str, np.ndarray]:
+    shape = (dev(0, 5.6)[1], WIDTH_PX)
+    planes = color.render(img, SCALE, OFFSET, shape)
+    _label(planes, shape, label)
+    return planes
+
+
 def main(argv: list[str]) -> int:
     which = argv or ["D", "E"]
     template = R1.read_bytes()
@@ -184,6 +243,16 @@ def main(argv: list[str]) -> int:
             planes = h_planes(3)
             path, data = OUT / "J_canonhdr_gp_p_3bars.prn", test_j(planes)
             check("J", data, planes)
+        elif t in ("N", "O"):
+            name = "gray_ramp" if t == "N" else "color_ramps"
+            tmpl, planes = seam_planes(name, f"{t}  left half Canon, right half ours (Canon table + blue noise)")
+            path, data = OUT / f"{t}_seam_{name}.prn", writer.build_job(tmpl, planes)
+            check(t, data, planes)
+        elif t == "P":
+            planes = colour_planes(np.asarray(make_testimages.make_colorchecker()),
+                                   "P  ColorChecker, Canon table + blue noise")
+            path, data = OUT / "P_colorchecker_canon_table.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("P", data, planes)
         else:
             raise SystemExit(f"unknown test {t!r}")
         path.write_bytes(data)
