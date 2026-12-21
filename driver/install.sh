@@ -55,17 +55,34 @@ fi
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo $0 $*" >&2; exit 1; }
 
 # --- build -----------------------------------------------------------------
-cc=${CC:-$(command -v cc || command -v gcc || command -v clang || true)}
-if [ -z "$cc" ] || ! printf '#include <cups/raster.h>\nint main(void){return 0;}\n' |
-     "$cc" -x c - -o /dev/null $(cups-config --cflags 2>/dev/null) -lcups 2>/dev/null; then
-  cat >&2 <<'EOF'
+can_build() {
+  cc=${CC:-$(command -v cc || command -v gcc || command -v clang || true)}
+  [ -n "$cc" ] && printf '#include <cups/raster.h>\nint main(void){return 0;}\n' |
+    "$cc" -x c - -o /dev/null $(cups-config --cflags 2>/dev/null) -lcups 2>/dev/null
+}
+if ! can_build; then
+  # Offer to install the compiler and CUPS headers with the system's package manager.
+  if command -v apt-get >/dev/null; then tools="apt-get update && apt-get install -y build-essential libcups2-dev"
+  elif command -v dnf >/dev/null; then tools="dnf install -y gcc make cups-devel"
+  elif command -v pacman >/dev/null; then tools="pacman -S --needed --noconfirm base-devel cups"
+  elif command -v zypper >/dev/null; then tools="zypper install -y gcc make cups-devel"
+  else tools=; fi
+  if [ -n "$tools" ] && [ -t 0 ]; then
+    echo "The driver is built on this computer: it needs a C compiler and the CUPS headers."
+    printf 'Install them now (%s)? [Y/n] ' "$tools"
+    read -r answer || answer=n
+    case $answer in [nN]*) ;; *) sh -c "$tools" || true ;; esac
+  fi
+  if ! can_build; then
+    cat >&2 <<'EOF'
 Need a C compiler and the CUPS headers. Install them, then run this again:
   Debian, Ubuntu, Mint:  sudo apt install build-essential libcups2-dev
   Fedora:                sudo dnf install gcc make cups-devel
   Arch, EndeavourOS:     sudo pacman -S --needed base-devel cups
   openSUSE:              sudo zypper install gcc make cups-devel
 EOF
-  exit 1
+    exit 1
+  fi
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

@@ -63,7 +63,10 @@ STP_DATA_PATH=$GP/share/gutenprint/5.3/xml $GP/bin/testpattern < spec.txt > out.
 
 1. Set the version in `driver/ppd/canon-pro10.ppd` (`*FileVersion`, and the number at
    the end of `*NickName`) and in the main README; commit.
-2. `tools/make_release.sh 0.6` builds `dist/canon-pro10-driver-0.6.zip` from the
-   committed files: the install scripts, the PPD, the filters' C source, README and
-   LICENSE. It stops if the PPD's version doesn't match.
-3. Tag the commit (`v0.6`) and attach the zip to a GitHub release.
+2. `tools/make_release.sh 0.6` builds, from the committed files (the install
+   scripts, the PPD, the filters' C source, README and LICENSE):
+   `dist/canon-pro10-driver-0.6.zip`, the same as `dist/canon-pro10-driver.tar.gz`
+   (fixed name, for the README's one-line install) and `dist/uninstall.sh` (for the
+   one-line uninstall). It stops if the PPD's version doesn't match.
+3. Tag the commit (`v0.6`) and attach all three to a GitHub release, marked latest:
+   the one-liners download `releases/latest/download/<file>`.

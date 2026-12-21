@@ -1,13 +1,17 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build the release zip: only what installing the driver needs, from the committed
+# Build the release files: only what installing the driver needs, from the committed
 # tree (git HEAD), not the working copy.
 #
-#   tools/make_release.sh 0.6        -> dist/canon-pro10-driver-0.6.zip
+#   tools/make_release.sh 0.6   -> dist/canon-pro10-driver-0.6.zip   (to download by hand)
+#                                  dist/canon-pro10-driver.tar.gz    (the README's one-line
+#                                  dist/uninstall.sh                  install and uninstall)
 #
 # The zip holds one folder, canon-pro10-driver-VERSION/, laid out as driver/ is:
 # install.sh, uninstall.sh, pro10-maintenance, ppd/, src/ (the filters' C source,
-# which install.sh compiles), README.md (the main one) and LICENSE.
+# which install.sh compiles), README.md (the main one) and LICENSE. The tar.gz holds
+# the same as canon-pro10-driver/: its name and folder don't change between versions,
+# so .../releases/latest/download/canon-pro10-driver.tar.gz is always the newest.
 set -eu
 version=${1:?usage: tools/make_release.sh VERSION}
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,7 +31,12 @@ mkdir "$tmp/$name"
 mv "$tmp/README.md" "$tmp/LICENSE" "$tmp/driver/"* "$tmp/$name/"
 
 mkdir -p dist
-rm -f "dist/$name.zip"
+rm -f "dist/$name.zip" dist/canon-pro10-driver.tar.gz dist/uninstall.sh
 (cd "$tmp" && TZ=UTC zip -q -r -X "$root/dist/$name.zip" "$name")
+cp -a "$tmp/$name" "$tmp/canon-pro10-driver"
+tar -C "$tmp" --owner=0 --group=0 --numeric-owner -czf dist/canon-pro10-driver.tar.gz canon-pro10-driver
+cp "$tmp/$name/uninstall.sh" dist/uninstall.sh
 echo "dist/$name.zip:"
 unzip -l "dist/$name.zip" | sed -n '4,$p'
+echo "dist/canon-pro10-driver.tar.gz: the same, in canon-pro10-driver/"
+echo "dist/uninstall.sh"

@@ -4,10 +4,28 @@ A free, open-source driver for the Canon PIXMA PRO-10 photo printer. It prints t
 way Canon's own driver does: all ten inks, Canon's settings and colours for each
 paper, borderless prints, and every paper size up to A3+ (13 x 19 in).
 
+**Install** the newest version:
+
+```sh
+curl -fsSL https://github.com/WebF1yin/canon-pro10-driver/releases/latest/download/canon-pro10-driver.tar.gz | tar xz && sudo ./canon-pro10-driver/install.sh
+```
+
+Then add the printer in your printer settings with the driver **Canon PIXMA PRO-10,
+open driver** ([step 4](#install-step-by-step) below). Run the same line again to update.
+
+**Uninstall:**
+
+```sh
+curl -fsSL https://github.com/WebF1yin/canon-pro10-driver/releases/latest/download/uninstall.sh | sudo sh
+```
+
 **Version 0.6.** It works and is in daily use, but not every paper has been tested
 yet (see [Status](#status)).
 
-## Install
+## Install step by step
+
+The one-line install above does steps 1 to 3 for you (it offers to install the
+tools of step 1 if they're missing).
 
 1. **Install the tools to build the driver**, with the line for your Linux:
 
