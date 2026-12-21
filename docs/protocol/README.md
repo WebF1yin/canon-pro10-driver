@@ -344,8 +344,8 @@ Canon's maintenance commands are BJL lines: `@Cleaning=1ALL` (cleaning),
 on Canon's community forum, wraps them like a print job: IVEC `StartJob` / `ModeShift`,
 a BJL block `ControlMode=Driver` + `$JobType=Mnt`, one `ControlMode=Common` +
 `SetTime=` (+ `SetSilent=OFF`), one with the command, then `EndJob`, with no page and no
-`ESC @`. `commandtopro10` sends that framing (without `SetSilent`). Not yet run on the
-PRO-10.
+`ESC @`. `commandtopro10` sends that framing (without `SetSilent`). On the PRO-10 the nozzle
+check and cleaning work this way (2026-12-21) [P]; deep cleaning not yet run.
 
 ## Job structure [G]
 

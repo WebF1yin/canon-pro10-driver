@@ -185,9 +185,9 @@ ink)" (Pro Platinum mode, lighter, less ink).
   "Clean PrintSelfTestPage"`: *Clean* → `@Cleaning=1ALL`, `Clean deep` →
   `@Cleaning=2ALL`, *PrintSelfTestPage* → `@TestPrint=NozzleCheck`, framed like the
   PRO-1 trace (without `SetSilent`). `pro10-maintenance nozzle-check | clean |
-  deep-clean` sends them from a terminal. **Extrapolated**: not captured from Canon's
-  PRO-10 driver, not yet run on the printer. If the printer ignores it, Gutenprint's
-  bare BJL block is the next thing to try. **Needs:** head alignment, bottom plate
+  deep-clean` sends them from a terminal. Not captured from Canon's PRO-10 driver;
+  **confirmed on the printer** (2026-12-21): the nozzle check prints and cleaning runs,
+  from KDE's printer settings. Deep cleaning (same framing) not yet run. **Needs:** head alignment, bottom plate
   cleaning, quiet mode, per-group cleaning.
 
 ## Connections

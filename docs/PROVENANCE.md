@@ -42,7 +42,8 @@ can be tested right away.
   framing (IVEC job wrapper, a `ControlMode=Driver` / `$JobType=Mnt` BJL block,
   then `ControlMode=Common` / `SetTime`) follows a public Canon Community forum post
   of a PRO-1 nozzle check sent from Canon's Windows driver, plus our own print-job
-  wrapper [P]. [X] until it's run on the PRO-10.
+  wrapper [P]. Nozzle check and cleaning confirmed on the PRO-10 (2026-12-21) [P];
+  deep cleaning [X] until it's run.
 - **Custom page sizes**: ESC (P size code 0x00, as Gutenprint's Canon driver sends
   for custom sizes [G]; the custom range is Canon's spec.
 - **Fast quality on plain paper**: the setup is captured [P]; the ink amounts are

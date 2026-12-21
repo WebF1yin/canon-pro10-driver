@@ -180,7 +180,9 @@ gaps, and run Deep Cleaning only when two cleanings didn't fix them.
 
 The commands are the BJL commands Canon's Linux drivers and Gutenprint use
 (`@Cleaning=1ALL`, `@Cleaning=2ALL`, `@TestPrint=NozzleCheck`), framed as Canon's
-Windows driver frames a maintenance job\*. Ink levels show in your system's
+Windows driver frames a maintenance job. The nozzle check and cleaning work on the
+PRO-10 (2026-12-21); Deep Cleaning is sent the same way but hasn't been run yet\*.
+Ink levels show in your system's
 printer settings already: the printer reports them over the network.
 
 ## Troubleshooting
@@ -217,7 +219,7 @@ themselves, so they haven't been compared with Canon's output:
 - Grayscale on papers other than plain paper.
 - Custom sizes: the page setup uses the size code Gutenprint uses for custom
   sizes on Canon printers.
-- Maintenance: the framing of the commands.
+- Deep Cleaning (the nozzle check and cleaning, framed the same way, work).
 
 ## Limits (version 0.5)
 
