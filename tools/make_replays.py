@@ -6,8 +6,16 @@
      leading edge instead of 2.5 in.
   E  Ink map: one row per ESC (L channel, five patches per row
      (level 1/2/3 at 50% checkerboard, level 1/2 solid), labels in k.
+  G  F (Gutenprint's own primaries job) with Canon's BJL block spliced in
+     before ESC [K 00 0f; nothing else changed.
+  H  Canon's primaries header (pre-raster setup, all 11 channels) carrying
+     F's raster, plus a k bar 4.5-4.6 in from the leading edge as an ID mark.
+  I  Gutenprint's own header (G: BJL, its command order, its ESC (p) with
+     only ESC (t and ESC (L swapped for Canon's 11-channel ones; F's raster
+     in ESC (F framing; two k bars.
+  J  H with Gutenprint's ESC (p bytes; three k bars.
 
-Usage: uv run tools/make_replays.py [D] [E]   (default: both) -> replays/*.prn
+Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J]   (default: D E) -> replays/*.prn
 Deterministic: the same inputs give the same bytes (sha256 in replays/LOG.md).
 """
 
@@ -25,6 +33,8 @@ from pro10re import stream, writer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 R1 = ROOT / "captures/2026-12-20/single_black__proplat__std__a.prn"
+PRIMARIES = ROOT / "captures/2026-12-20/primaries__proplat__std__a.prn"
+F_JOB = ROOT / "replays/F_gutenprint_primaries.prn"
 OUT = ROOT / "replays"
 FONT = "/usr/share/fonts/liberation/LiberationSans-Bold.ttf"
 
@@ -96,6 +106,57 @@ def check(name: str, data: bytes, expect: dict[str, np.ndarray]) -> None:
         assert np.array_equal(pa, pb), f"{name}: channel {ch} differs after parse"
 
 
+def test_g() -> bytes:
+    """F with Canon's ESC [K 00 1f + BJL text inserted before F's ESC [K 00 0f."""
+    canon, f = PRIMARIES.read_bytes(), F_JOB.read_bytes()
+    a = canon.index(b"\x1b[K\x02\x00\x00\x1f")
+    bjl = canon[a:canon.index(b"\x1b[K\x02\x00\x00\x0f", a)]
+    assert b"BJLSTART" in bjl and b"BJLEND" in bjl, bjl
+    i = f.index(b"\x1b[K\x02\x00\x00\x0f")
+    assert f.count(b"BJLSTART") == 0
+    return f[:i] + bjl + f[i:]
+
+
+def h_planes(bars: int = 1) -> dict[str, np.ndarray]:
+    """F's planes plus `bars` k bars (0.1 in tall, 0.2 in apart) from 4.5 in down."""
+    planes = writer.planes_of(stream.parse(F_JOB.read_bytes()))
+    h = max(a.shape[0] for a in planes.values())
+    y_end = dev(0, 4.5 + 0.2 * bars)[1]
+    if h < y_end:
+        planes = {ch: np.pad(a, ((0, y_end - h), (0, 0))) for ch, a in planes.items()}
+    k = planes["k"].copy()
+    x0, x1 = dev(0.75, 0)[0], dev(3.25, 0)[0]
+    for b in range(bars):
+        k[dev(0, 4.5 + 0.2 * b)[1]:dev(0, 4.6 + 0.2 * b)[1], x0:x1] = 1
+    planes["k"] = k
+    return planes
+
+
+def _cmd(job: bytes, head: bytes) -> bytes:
+    """The one ESC ( command starting with `head` (ESC ( x), length-prefixed."""
+    i = job.index(head)
+    assert job.count(head) == 1 or head == b"\x1b(L", head
+    n = int.from_bytes(job[i + 3:i + 5], "little")
+    return job[i:i + 5 + n]
+
+
+def test_i(planes: dict[str, np.ndarray]) -> bytes:
+    canon, g = PRIMARIES.read_bytes(), test_g()
+    body = writer.build_job(canon, planes, framing="gutenprint")
+    e = body.index(b"\x1b(e\x02\x00", body.index(b"\x1b(r"))
+    assert body.index(_cmd(canon, b"\x1b(L")) > e
+    head = g[:g.index(b"\x1b(L")]
+    head = head.replace(_cmd(g, b"\x1b(t"), _cmd(canon, b"\x1b(t"))
+    assert b"\x1b(e" not in head[head.index(b"\x1b(r"):]
+    return head + body[e:]
+
+
+def test_j(planes: dict[str, np.ndarray]) -> bytes:
+    canon = PRIMARIES.read_bytes()
+    body = writer.build_job(canon, planes)
+    return body.replace(_cmd(canon, b"\x1b(p"), _cmd(F_JOB.read_bytes(), b"\x1b(p"), 1)
+
+
 def main(argv: list[str]) -> int:
     which = argv or ["D", "E"]
     template = R1.read_bytes()
@@ -108,6 +169,21 @@ def main(argv: list[str]) -> int:
             planes = e_planes(template)
             path, data = OUT / "E_inkmap_proplat.prn", writer.build_job(template, planes)
             check("E", data, planes)
+        elif t == "G":
+            path, data = OUT / "G_gutenprint_plus_bjl.prn", test_g()
+            check("G", data, writer.planes_of(stream.parse(F_JOB.read_bytes())))
+        elif t == "H":
+            planes = h_planes()
+            path, data = OUT / "H_canonhdr_gpraster_kbar.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("H", data, planes)
+        elif t == "I":
+            planes = h_planes(2)
+            path, data = OUT / "I_gphdr_canon_t_L_2bars.prn", test_i(planes)
+            check("I", data, planes)
+        elif t == "J":
+            planes = h_planes(3)
+            path, data = OUT / "J_canonhdr_gp_p_3bars.prn", test_j(planes)
+            check("J", data, planes)
         else:
             raise SystemExit(f"unknown test {t!r}")
         path.write_bytes(data)

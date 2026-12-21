@@ -80,3 +80,59 @@ Captures and the rewrite tool are deterministic.
   Density rises L1 < L2 < L3 in every visible row, so level 3 prints. Row 1 (C)
   shows horizontal banding in all five patches, and the cyan cartridge reads 10%:
   low ink or clogged nozzles, check before judging cyan. **Channel table confirmed (M3).**
+
+# Series 3: first prints through the Linux chain (2026-12-20)
+
+Chain: `cupsfilter -e` with the PPD from our local Gutenprint patch (branch `pro10` in
+`third_party/gutenprint`, model "PIXMA Pro10", 1200x1200 Photo, Pro Platinum, 4x6):
+pdftopdf → gstoraster → rastertogutenprint.5.3. Input `testimages/out/primaries.pdf`.
+Sent by `tools/send_series.sh` to ipp://10.0.0.83:631/ipp/printer.
+A dropped job reads `completed` about 10 s after upload; a printed one takes about 50 s.
+
+## R7 — F: Gutenprint as built (6 channels, no BJL)
+
+- `replays/F_gutenprint_primaries.prn`, 2616832 bytes, sha256 `d211807dac66aa76…`. Job 33.
+- `ESC (P`, `ESC (m` already patched to Canon's bytes (size code 0x34, last byte 0xff, `(m 00`).
+- `ESC (t` declares C M Y c m k only (slots K R H P Q = `00 00 00`), `ESC (L "CcMmYk"`.
+- Result: ❌ no sheet.
+
+## R8 — G: F plus Canon's BJL block
+
+- `uv run tools/make_replays.py G` → `replays/G_gutenprint_plus_bjl.prn`, sha256 `51cb3072bc75703a…`. Job 34.
+- Result: ❌ no sheet. BJL alone does not fix it.
+
+## R9 — H: Canon's primaries header, F's raster, 1 k bar
+
+- `make_replays.py H` → `replays/H_canonhdr_gpraster_kbar.prn`, sha256 `df1e7af3c9ec4071…`. Job 35.
+- Result: ✅ printed (photo `2026-12-20_H.jpg`). Gutenprint's raster is accepted.
+  An out-of-ink error during this job; the user swapped a cartridge (Photo Cyan went 10 → 100).
+
+## R10 — I: Gutenprint's header with Canon's 11-channel `ESC (t` and `ESC (L`, 2 bars
+
+- `make_replays.py I` → `replays/I_gphdr_canon_t_L_2bars.prn`, sha256 `e88786fbef479948…`. Job 36.
+- Result: ✅ printed (photo `2026-12-20_I.jpg`). **The printer drops jobs that do not
+  declare all 11 channels.** Gutenprint's command order and BJL position are fine.
+
+## R11 — J: H with Gutenprint's `ESC (p`, 3 bars
+
+- `make_replays.py J` → `replays/J_canonhdr_gp_p_3bars.prn`, sha256 `d35a47e556cf1073…`. Job 37.
+- Result: ✅ printed (photo `2026-12-20_J.jpg`). Gutenprint's printable-area values are fine.
+
+## R12 — K: Gutenprint patched to declare all 11 channels, no BJL
+
+- Patch: inkset lists K R H P Q at density 0.0 (so `ESC (t` matches Canon's byte for byte),
+  new caps field `full_raster_order = "CMYKcmRkHPQ"` for `ESC (L`, blank `ESC (F` blocks
+  for channels Gutenprint does not drive. Planes C M Y c m k identical to F's.
+- `replays/K_gutenprint11_noBJL.prn`, 2661462 bytes, sha256 `79fad45d38480af5…`. Job 38.
+- Result: ✅ printed (photo `2026-12-20_K.jpg`). **First print entirely through the Linux
+  chain.** BJL is not needed.
+- On H–K the cyan square is blank (faint edge only), green prints yellow, blue prints magenta:
+  the C channel lays almost no ink. The job data has C on 100% of the cyan square's pixels
+  (level 1, like test E's "L1 full" patch, which printed strong but banded cyan this morning).
+  The printer reports Cyan at 10% (`marker-supply-low-warning`). Suspect cyan supply or
+  nozzles; check with a reprint of E (R13).
+
+## R13 — E reprinted unchanged (cyan check)
+
+- `replays/E_inkmap_proplat.prn`, sha256 `3a63d3678d66055f…` (same file as R6). Job 39.
+- Result: (pending photo)
