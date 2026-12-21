@@ -437,8 +437,37 @@ chosen by eye.
 
 - `replays/W2_colorchecker_blues.prn`, 22716267 bytes, sha256 `d4d8838818a4f2ce…`.
 - Top: Hawk's Tune as it would ship (curve above + `hawks_tune_colour_r31.json`, full).
-  Bottom: the same with `make_replays.blue_boost`, which gives deep blues (Lab hue near
+  Bottom: the same with `blue_boost` (now `color.blue_boost`), which gives deep blues (Lab hue near
   290, rel above 0.45-0.6) x1.15 chroma and turns them 5 degrees toward purple; blue sky
   and blue flower are untouched. Chroma sent for blue: W 73, top 83, bottom 98 (hue -67,
   -64, -60); purplish blue: 62, 66, 71 (hue -75, -73, -70).
 - Printed as job 57 (IPP, 2026-12-20).
+- Result (photo `photos/2026-12-20_W2.jpg`, not measured): by eye the deeper blues are
+  "pretty much perfect". **Hawk's Tune ships with them**: `colour_fit.py` now applies
+  `color.blue_boost` after the fit, so `data/hawks_tune_colour.json` equals the bottom
+  chart's table.
+
+## Seam fix: smoothed gamut surface
+
+Baking Hawk's Tune into a grid for the C filter showed seams: a 1-unit input step moved
+the output by more than 10 units on 0.6% of the RGB cube (up to 52), in saturated
+yellows, yellow-greens and cyans close to the cube's surface, and some dark blues. The
+cause is `max_chroma`: at L* 93 the cube's surface runs along the hue line near yellow,
+so the largest chroma jumps from 66 to 93 within 0.14 degrees of hue, and `rel`, the
+fade and the roll-off jump with it. No ColorChecker patch sits there, so W and W2 never
+showed it.
+
+`colour_correct` now measures the surface with `gamut_chroma`: `max_chroma` tabulated
+(`data/srgb_gamut_chroma.npz`, L* step 0.5, hue 0.25 degrees) and smoothed by a Gaussian
+of 1 L* and 2 degrees hue. `gamut="exact"` keeps the old behaviour, so W and W2
+regenerate byte-identical. Refit with it (the patches' rel barely move):
+
+| | steps > 6 | steps > 10 | worst step |
+|---|---|---|---|
+| exact (as W2) | 1.61% | 0.58% | 52 |
+| smoothed 1 L*, 2 deg | 0.22% | 0.01% | 12 |
+| smoothed 2 L*, 4 deg | 0.05% | 0 | 7.5 |
+
+Patches sent against W2's bottom chart: mean 0.07 dE76, blue 1.1 (chroma 98.1 -> 97.1,
+same hue), all others under 0.2. The wider smoothing costs blue and yellow 2.5 chroma
+each, so the narrower one ships. Pure primaries, white and black still map to themselves.

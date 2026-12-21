@@ -50,7 +50,8 @@ W_TUNE = {"a": 0.01945, "b": 0.0000756}                 # and its tone curve
 
 
 def _w(strength):
-    return color.colour_correct(color.lift(CC, **W_TUNE), color.load_colour(R30_TABLE), strength)
+    return color.colour_correct(color.lift(CC, **W_TUNE), color.load_colour(R30_TABLE), strength,
+                                gamut="exact")
 
 
 # Lifted ColorChecker charts: label, photo, chart key, what each patch was sent.
@@ -99,7 +100,7 @@ def needs():
         per.append((label, np.log((Cc[n] / r) / C_t[n]), wrap(hc[n] - shift - h_t[n]), Cc[n]))
         for i in range(19, 23):           # n8 .. n3.5 (white: paper; black: flare)
             grays.append((tune[i, 0], *((s[i, 1:] - tune[i, 1:]) - (p[i, 1:] - c[i, 1:]))))
-    rel = C_t / np.maximum(color.max_chroma(tune[:, 0], np.radians(h_t)), C_t)
+    rel = C_t / np.maximum(color.gamut_chroma(tune[:, 0], np.radians(h_t)), C_t)
     return per, np.array(grays), (C_t, h_t, rel)
 
 

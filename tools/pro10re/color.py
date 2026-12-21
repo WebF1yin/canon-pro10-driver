@@ -38,6 +38,7 @@ NOISE = ROOT / "data/bluenoise128.npy"
 # full strength: the user's pick on W).
 LIFT_L_FLOOR = 36.0   # ColorChecker neutral 3.5: the darkest gray the photos measure
 HAWKS_TUNE_COLOUR = ROOT / "data/hawks_tune_colour.json"
+GAMUT = ROOT / "data/srgb_gamut_chroma.npz"   # smoothed max_chroma table (gamut_chroma)
 HAWKS_TUNE = {"lift_a": 0.02051, "lift_b": 0.0001031,     # tone_fit on photos T, U, V-T2, W
               "colour": HAWKS_TUNE_COLOUR, "colour_strength": 1.0}
 # Profiles: keyword args for render(). Shipped names (user's choice, 2026-12-20):
@@ -150,6 +151,55 @@ def max_chroma(L: np.ndarray, h: np.ndarray, step: float = 1.0, top: float = 200
     return out.reshape(L.shape)
 
 
+def build_gamut(dL: float = 0.5, dh: float = 0.25, sL: float = 1.0, sh: float = 2.0,
+                path: Path = GAMUT) -> None:
+    """Tabulate max_chroma over L* x hue and smooth it (Gaussian, sL in L*, sh degrees).
+
+    The exact largest chroma jumps with hue where the cube's surface runs along a
+    hue line (yellow and cyan at high L*: 66 -> 93 within 0.14 degrees at L* 93),
+    and a correction keyed to it jumps with it. Smoothed, it ramps instead.
+    """
+    Ls, hs = np.arange(0, 100 + dL / 2, dL), np.arange(0, 360, dh)
+    LL, HH = np.meshgrid(Ls, hs, indexing="ij")
+    raw = max_chroma(LL, np.radians(HH))
+
+    def kern(s, d):
+        r = int(np.ceil(3 * s / d))
+        k = np.exp(-0.5 * (np.arange(-r, r + 1) * d / s) ** 2)
+        return k / k.sum(), r
+    kh, rh = kern(sh, dh)
+    sm = sum(w * np.roll(raw, j - rh, axis=1) for j, w in enumerate(kh))      # hue: periodic
+    kl, rl = kern(sL, dL)
+    pad = np.pad(sm, ((rl, rl), (0, 0)), mode="edge")
+    out = sum(w * pad[j:j + raw.shape[0]] for j, w in enumerate(kl))
+    out[0] = out[-1] = 0                                                       # black, white
+    np.savez_compressed(path, L=Ls, hue=hs, chroma=out.astype(np.float32),
+                        about=f"max_chroma smoothed: sigma {sL} L*, {sh} deg hue")
+
+
+_GAMUT_TAB = None
+
+
+def gamut_chroma(L: np.ndarray, h: np.ndarray) -> np.ndarray:
+    """Smoothed largest chroma in the sRGB cube at L*, hue h (radians): bilinear in
+    the build_gamut table (built and saved on first use)."""
+    global _GAMUT_TAB
+    if _GAMUT_TAB is None:
+        if not GAMUT.exists():
+            build_gamut()
+        d = np.load(GAMUT)
+        _GAMUT_TAB = (d["L"], d["hue"], d["chroma"].astype(np.float64))
+    Ls, hs, tab = _GAMUT_TAB
+    L, h = np.broadcast_arrays(np.asarray(L, float), np.asarray(h, float))
+    fl = np.clip(L / (Ls[1] - Ls[0]), 0, len(Ls) - 1 - 1e-9)
+    fh = (np.degrees(h) % 360) / (hs[1] - hs[0])
+    i, j = fl.astype(int), fh.astype(int) % len(hs)
+    tl, th = fl - i, fh - np.floor(fh)
+    j1 = (j + 1) % len(hs)
+    return ((1 - tl) * ((1 - th) * tab[i, j] + th * tab[i, j1])
+            + tl * ((1 - th) * tab[i + 1, j] + th * tab[i + 1, j1]))
+
+
 def load_colour(path: Path) -> dict:
     import json
     return {k: np.asarray(v, float) for k, v in json.loads(Path(path).read_text()).items()
@@ -186,7 +236,7 @@ def _lookup(table: dict, key: str, hd: np.ndarray, rel: np.ndarray) -> np.ndarra
 
 
 def colour_correct(rgb: np.ndarray, table: dict, strength: float = 1.0,
-                   knee: float = 0.8) -> np.ndarray:
+                   knee: float = 0.8, gamut: str = "smooth") -> np.ndarray:
     """sRGB 0-255 (..., 3) -> sRGB float: a profile's colour correction, after its tone curve.
 
     In CIELab of the input: chroma times k**strength, hue turned by strength * dh,
@@ -201,7 +251,12 @@ def colour_correct(rgb: np.ndarray, table: dict, strength: float = 1.0,
     turn fades out toward the surface (by 1 - rel**4, rel = chroma / largest
     chroma) and the gray offset fades with saturation (by (1 - rel)**2), so the
     cube's surface, its corners (pure primaries) included, maps onto itself.
+
+    gamut: "smooth" measures the surface with gamut_chroma (continuous); "exact"
+    with max_chroma, as charts W and W2 were printed (it has seams near yellow
+    and cyan, see build_gamut).
     """
+    surface = {"smooth": gamut_chroma, "exact": max_chroma}[gamut]
     if "knee" in table:
         knee = float(table["knee"])
     rgb = np.asarray(rgb, np.float64)
@@ -209,12 +264,12 @@ def colour_correct(rgb: np.ndarray, table: dict, strength: float = 1.0,
     L = np.clip(lab[..., 0], 0, 100)
     C, h = np.hypot(lab[..., 1], lab[..., 2]), np.arctan2(lab[..., 2], lab[..., 1])
     hd = np.degrees(h) % 360
-    cm = np.maximum(max_chroma(L, h), C)                # the input itself is inside
+    cm = np.maximum(surface(L, h), C)                   # the input itself is inside
     rel = np.clip(C / np.maximum(cm, 1e-6), 0, 1)       # 1 on the cube's surface
     k = _lookup(table, "k", hd, rel) ** strength
     fade = 1 - rel ** 4
     h2 = h + fade * np.radians(strength * _lookup(table, "dh", hd, rel))
-    cm2 = np.maximum(max_chroma(L, h2), np.maximum((1 - fade) * cm, 1e-6))
+    cm2 = np.maximum(surface(L, h2), np.maximum((1 - fade) * cm, 1e-6))
     q = k * C / cm2                      # asked-for chroma, relative to the surface
     top = k * cm / cm2                   # what the surface itself is asked for
     a = (top - knee) / (1 - knee)

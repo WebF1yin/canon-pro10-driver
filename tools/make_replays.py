@@ -286,7 +286,7 @@ def w_halves():
         def f(v):
             flat = v.reshape(-1, 3)
             u, inv = np.unique(flat, axis=0, return_inverse=True)
-            out = color.colour_correct(color.lift(u, **tune), table, strength)
+            out = color.colour_correct(color.lift(u, **tune), table, strength, gamut="exact")
             return out[inv.ravel()].reshape(v.shape)
         return f
     return [(text, fn(s)) for s, text in W_STRENGTHS]
@@ -306,7 +306,7 @@ def w2_halves():
         def f(v):
             flat = v.reshape(-1, 3)
             u, inv = np.unique(flat, axis=0, return_inverse=True)
-            out = color.colour_correct(color.lift(u, **W2_TUNE), tab, 1.0)
+            out = color.colour_correct(color.lift(u, **W2_TUNE), tab, 1.0, gamut="exact")
             return out[inv.ravel()].reshape(v.shape)
         return f
     return [("Hawk's Tune", fn(table)), ("Hawk's Tune, deeper blues", fn(color.blue_boost(table)))]
