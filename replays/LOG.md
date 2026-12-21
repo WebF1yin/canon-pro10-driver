@@ -441,3 +441,4 @@ chosen by eye.
   290, rel above 0.45-0.6) x1.15 chroma and turns them 5 degrees toward purple; blue sky
   and blue flower are untouched. Chroma sent for blue: W 73, top 83, bottom 98 (hue -67,
   -64, -60); purplish blue: 62, 66, 71 (hue -75, -73, -70).
+- Printed as job 57 (IPP, 2026-12-20).
