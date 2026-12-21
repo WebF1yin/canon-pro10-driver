@@ -16,6 +16,9 @@ pixels map predictably. Patches are kept small to save ink on real test prints.
   single_<colour>  one 1x1 inch patch of that colour: smallest possible print test
   sizes            3.5x5 in: corner marks and 33 patches on the driver table's nodes
                    (RGB 0/128/255 cube + the 9 greys), for capturing every paper size
+  edges            borderless check: 8 mm colour bands on every edge (top red, bottom
+                   blue, left green, right magenta) with a 2 px white hairline at the
+                   very edge, black lines 5 mm and 10 mm in from every edge, a centre cross
 """
 
 from __future__ import annotations
@@ -201,6 +204,33 @@ def make_exposure_ladder():
     return im
 
 
+def make_edges():
+    """Print borderless: no white may show at any paper edge, though the page's own
+    outermost 2 px are white (as some programs leave them). The lines measure the
+    driver's enlargement and the paper's offset: with Canon's 3.5% they land 3.4 and
+    8.6 mm from the side edges, 2.5 and 7.7 mm from the top and bottom."""
+    im, d = page()
+    mm = PPI / 25.4
+    band = round(8 * mm)
+    d.rectangle([0, 0, W - 1, band - 1], fill=(220, 40, 40))           # top
+    d.rectangle([0, H - band, W - 1, H - 1], fill=(40, 70, 200))       # bottom
+    d.rectangle([0, 0, band - 1, H - 1], fill=(40, 160, 70))           # left
+    d.rectangle([W - band, 0, W - 1, H - 1], fill=(200, 40, 190))      # right
+    for dist in (5, 10):
+        c = round(dist * mm)
+        for a, b in ((c - 2, c + 1), (W - 1 - c - 1, W - 1 - c + 2)):
+            d.rectangle([a, 0, b, H - 1], fill=(0, 0, 0))
+        for a, b in ((c - 2, c + 1), (H - 1 - c - 1, H - 1 - c + 2)):
+            d.rectangle([0, a, W - 1, b], fill=(0, 0, 0))
+    d.rectangle([W // 2 - 2, H // 2 - 150, W // 2 + 1, H // 2 + 149], fill=(0, 0, 0))
+    d.rectangle([W // 2 - 150, H // 2 - 2, W // 2 + 149, H // 2 + 1], fill=(0, 0, 0))
+    d.rectangle([0, 0, W - 1, 1], fill=WHITE)
+    d.rectangle([0, H - 2, W - 1, H - 1], fill=WHITE)
+    d.rectangle([0, 0, 1, H - 1], fill=WHITE)
+    d.rectangle([W - 2, 0, W - 1, H - 1], fill=WHITE)
+    return im
+
+
 def make_single(rgb):
     im, d = page()
     x0, y0 = (W - PPI) // 2, (H - PPI) // 2
@@ -228,6 +258,7 @@ def main() -> None:
         "exposure_ladder": make_exposure_ladder(),
         "colorchecker_pair": make_colorchecker_pair(),
         "sizes": make_sizes(),
+        "edges": make_edges(),
     }
     for name in ("black", "cyan", "magenta", "yellow", "red", "gray50"):
         images[f"single_{name}"] = make_single(PRIMARIES[name])

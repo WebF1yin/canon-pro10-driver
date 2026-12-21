@@ -534,3 +534,19 @@ each, so the narrower one ships. Pure primaries, white and black still map to th
   edge as one without.
 - To check on paper (R34, once the printer is running): the R33 sheet with white
   hairlines added at its edges.
+
+## R34 — borderless with white hairlines (prepared, not yet printed)
+
+- `replays/R34_borderless_hairlines.prn`, 15906743 bytes, sha256 `bdedf41760fd3360…`.
+- Chart `edges` from `tools/make_testimages.py`: 8 mm colour bands on every edge (top
+  red, bottom blue, left green, right magenta), the page's outermost 2 px white, black
+  lines 5 mm and 10 mm in from every edge, a centre cross. PDF -> `cupsfilter -o
+  PageSize=4x6.Fullbleed -o MediaType=HawksTune` (Ghostscript keeps the hairline: row 0
+  white, row 1 near-white) -> `driver/rastertopro10` (3.5% enlargement, b1539b9).
+- In the job: no row or column of the ink area is blank; 90-96% of the dots in the
+  outer 0.5 mm of each paper edge are inked (the bands are not solid ink).
+- Expect on paper: no white at any edge. The lines should land about 3.4 / 8.6 mm from
+  the side edges and 2.5 / 7.7 mm from the top and bottom, plus the feed offset from R33
+  (picture about 0.7 mm down, 0.35 mm left).
+- Better still, print it through the installed queue to test the whole chain:
+  `lp -d PRO-10 -o PageSize=4x6.Fullbleed -o MediaType=HawksTune testimages/out/edges.pdf`.
