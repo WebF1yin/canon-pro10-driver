@@ -77,11 +77,12 @@ Matte, plain and fine-art media use Matte Black and send a different raster (pac
 
 **Driver now:** two Media Type choices, both in Pro Platinum mode: Photo Paper Pro
 Platinum (Canon's colours) and "Budget glossy - Hawk's Tune" (lighter, less ink).
-**Planned:** add each media type from batch 02 part C. Plus Glossy II is already captured
+**Planned:** add each media type from batch 02 part D. Plus Glossy II is already captured
 on 4x6 (`primaries__glossy2__std__a`, `rgb_cube9__glossy2__std__a`) but is a different
 raster: 600 dpi (ESC (d `02 58 02 58`), another ESC (t format (`80 80 01 04 00 10`),
-and ESC (c `30 1d 02`, (P media `32`, (l `34 23 00`, (J `08`). The writer needs that
-format before it can be added.
+and ESC (c `30 1d 02`, (P media `32`, (l `34 23 00`, (J `08`), with its Chroma
+Optimizer in the packed `24 00 06` code that is only half decoded. Batch 02 part C is
+meant to finish that code; then the writer gets the 600 dpi format.
 
 ## Inks and status
 
@@ -98,7 +99,7 @@ format before it can be added.
   inks only), Grayscale, colour adjustment (done before separation, not in the job).
   IPP: `print-quality-supported` normal, high.
 - Captured: Standard, and High on 4x6 Pro Platinum. **Needs:** B&W photo, other quality
-  levels (batch 02 part E).
+  levels (batch 02 part F).
 
 ## Maintenance
 
@@ -110,7 +111,7 @@ format before it can be added.
 - Gutenprint's `commandtocanon` sends BJL `@Cleaning=1ALL`, `@Cleaning=1K`,
   `@TestPrint=NozzleCheck`, `@TestPrint=Auto`. Linux printer settings show these as
   *Clean print heads* / *Print test page* through `*cupsCommands` in the PPD.
-  **Needs:** the PRO-10's own commands (batch 02 part E), then a command filter and
+  **Needs:** the PRO-10's own commands (batch 02 part F), then a command filter and
   `*cupsCommands` in our PPD.
 
 ## Connections

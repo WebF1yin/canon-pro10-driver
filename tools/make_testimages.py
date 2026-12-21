@@ -16,6 +16,8 @@ pixels map predictably. Patches are kept small to save ink on real test prints.
   single_<colour>  one 1x1 inch patch of that colour: smallest possible print test
   sizes            3.5x5 in: corner marks and 33 patches on the driver table's nodes
                    (RGB 0/128/255 cube + the 9 greys), for capturing every paper size
+  fine_ramps       6 ramps (grey, cyan, magenta, yellow, red, blue), 64 steps each from
+                   near-white to full: for decoding Canon's packed ink format (24 00 06)
   edges            borderless check: 8 mm colour bands on every edge (top red, bottom
                    blue, left green, right magenta) with a 2 px white hairline at the
                    very edge, black lines 5 mm and 10 mm in from every edge, a centre cross
@@ -204,6 +206,29 @@ def make_exposure_ladder():
     return im
 
 
+def make_fine_ramps():
+    """64 steps per ramp, so every dot level Canon uses shows up in a patch of its own
+    (plain paper sends all inks, and Glossy II its Chroma Optimizer, in the packed
+    3-pixel format whose codes above 26 are not decoded yet). Small black squares mark
+    the grid's corners."""
+    im, d = page()
+    targets = [(0, 0, 0), (0, 255, 255), (255, 0, 255), (255, 255, 0), (255, 0, 0), (0, 0, 255)]
+    steps, w, gap_x, h, gap_y = 64, PPI // 2, PPI * 2 // 25, PPI // 15, PPI // 75
+    x0 = (W - (len(targets) * w + (len(targets) - 1) * gap_x)) // 2
+    y0 = (H - steps * (h + gap_y)) // 2
+    for col, t in enumerate(targets):
+        x = x0 + col * (w + gap_x)
+        for i in range(steps):
+            f = (i + 1) / steps                                      # 1/64 .. full
+            rgb = tuple(round(255 + (tc - 255) * f) for tc in t)
+            y = y0 + i * (h + gap_y)
+            d.rectangle([x, y, x + w - 1, y + h - 1], fill=rgb)
+    x1, y1 = x0 + len(targets) * (w + gap_x) - gap_x, y0 + steps * (h + gap_y) - gap_y
+    for cx, cy in [(x0 - 20, y0 - 20), (x1 + 8, y0 - 20), (x0 - 20, y1 + 8), (x1 + 8, y1 + 8)]:
+        d.rectangle([cx, cy, cx + 11, cy + 11], fill=(0, 0, 0))
+    return im
+
+
 def make_edges():
     """Print borderless: no white may show at any paper edge, though the page's own
     outermost 2 px are white (as some programs leave them). The lines measure the
@@ -258,6 +283,7 @@ def main() -> None:
         "exposure_ladder": make_exposure_ladder(),
         "colorchecker_pair": make_colorchecker_pair(),
         "sizes": make_sizes(),
+        "fine_ramps": make_fine_ramps(),
         "edges": make_edges(),
     }
     for name in ("black", "cyan", "magenta", "yellow", "red", "gray50"):
