@@ -188,6 +188,7 @@
 *DefaultMediaType: PhotoProPlat
 *% Hawk's Tune is a paper choice: Pro Platinum mode with lighter, less inky colours.
 *MediaType PhotoProPlat/Photo Paper Pro Platinum: "<</MediaType(PhotoProPlat)>>setpagedevice"
+*MediaType PhotoPlusGloss2/Photo Paper Plus Glossy II: "<</MediaType(PhotoPlusGloss2)>>setpagedevice"
 *MediaType HawksTune/Budget glossy - Hawk's Tune (lighter, less ink): "<</MediaType(HawksTune)>>setpagedevice"
 *CloseUI: *MediaType
 

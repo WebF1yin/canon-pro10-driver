@@ -198,6 +198,7 @@ def main() -> None:
     print(f"4x6 table -> {out4} (CO fit rms P {rms[0]*100:.1f}%, Q {rms[1]*100:.1f}%)")
     g_chans, g_amount = extract_4x6_cube("glossy2")
     g_amount, g_black = fix_black(g_chans, g_amount, "glossy2")
+    g_amount[-1, -1, -1] = 0          # Canon puts no ink on paper outside the chart
     outg = ROOT / "data/canon_glossy2_std_4x6.npz"
     np.savez_compressed(outg, levels=np.array(LEVELS), channels=np.array(list(g_chans)),
                         amount=g_amount, black=g_black)

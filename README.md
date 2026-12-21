@@ -4,9 +4,10 @@ An open-source effort to support the Canon PIXMA PRO-10 photo printer on Linux
 at full quality: all ten inks, Canon media, borderless, up to 13×19″.
 
 **To print, see [driver/](driver/README.md)**: a CUPS driver (filter + PPD +
-`install.sh`) that prints 4×6 and Letter in Canon's Pro Platinum mode with
-Canon's ink separation, borderless 4×6 included. Two paper choices: Pro Platinum
-(Canon's colours) and budget glossy, "Hawk's Tune" (lighter, less ink).
+`install.sh`) that prints every paper size Canon's driver offers, borderless
+where Canon allows it, with Canon's ink separation. Three paper choices: Pro
+Platinum and Plus Glossy II (Canon's colours) and budget glossy, "Hawk's Tune"
+(lighter, less ink).
 
 The rest of this repository is the research behind it: protocol notes, captures
 of Canon's Windows driver, the Python reference pipeline (`tools/pro10re`) and

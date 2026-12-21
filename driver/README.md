@@ -35,7 +35,8 @@ sudo ./install.sh --queue PRO-10 --media HawksTune
 This finds the printer on the network by itself. If it can't, give the address:
 `--uri ipp://PRINTER-IP:631/ipp/printer`. `./install.sh --find` lists the PRO-10
 printers your computer can see. `--media` sets the paper the queue starts on
-(`PhotoProPlat`, the default, or `HawksTune`); you can change it in any print dialog.
+(`PhotoProPlat`, the default, `PhotoPlusGloss2` or `HawksTune`); you can change it
+in any print dialog.
 Running the command again updates an existing queue.
 
 CUPS 2.4 prints `lpadmin: Printer drivers are deprecated and will stop working in a
@@ -53,9 +54,12 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
   versions of Letter, 11 x 17, A4, A3 and A3+ (30 mm at top and bottom).
   **Borderless** (the "(Borderless)" entries) on the sizes where Canon offers it:
   Letter, A4, A3, A3+, 4 x 6, 5 x 7, 8 x 10, 10 x 12, 14 x 17, L, 2L and Hagaki.
-- **Media Type** (the paper; both print in Canon's Pro Platinum mode):
+- **Media Type** (the paper):
   - **Photo Paper Pro Platinum** (`PhotoProPlat`): the colours Canon's own driver
-    gives on Canon Pro Platinum paper.
+    gives on Canon Pro Platinum paper, in its 1200 dpi mode.
+  - **Photo Paper Plus Glossy II** (`PhotoPlusGloss2`): what Canon's driver sends
+    for Plus Glossy II at Standard quality: 600 dpi, its own ink table, less
+    gloss optimizer.
   - **Budget glossy - Hawk's Tune** (`HawksTune`): lighter and less inky, for
     budget glossy papers that print dark with Canon's settings: about 2/3 stop
     brighter in the mid-tones (less in the highlights, more in the shadows), a
@@ -84,8 +88,10 @@ up with 0.1.
   hides the thin white lines some programs leave at the page edge, which the
   paper's small feed offset would otherwise show on one or two sides.
 - All sizes print from the rear tray, as Canon's driver sends them (14 x 17
-  included). One paper mode so far (Pro Platinum, with Hawk's Tune as a
-  variant); other papers and the manual feed slot come later.
+  included). Two paper modes so far: Pro Platinum (with Hawk's Tune as a
+  variant) and Plus Glossy II, both at Canon's Standard quality; other papers,
+  High quality and the manual feed slot come later. Plus Glossy II hasn't been
+  on paper yet.
 - Only 4 x 6 and Letter have been printed so far; the other sizes send exactly
   Canon's page setup (`tests/test_sizes.py`) but haven't been on paper yet.
 - Images print at 300 dpi (each pixel becomes 4 x 4 printer dots).

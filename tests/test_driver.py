@@ -39,7 +39,7 @@ def filt():
     return FILTER
 
 
-MEDIA = {"Canon": "PhotoProPlat", "HawksTune": "HawksTune"}   # colours -> paper choice
+MEDIA = {"Canon": "PhotoProPlat", "HawksTune": "HawksTune", "Glossy2": "PhotoPlusGloss2"}
 
 
 def run(filt, pages, profile, settime):
@@ -93,6 +93,28 @@ def test_letter_matches_reference(filt, profile):
     img = letter_image()
     _, settime, pt, *_ = SIZES["Letter"]
     assert run(filt, [(img, pt)], profile, settime) == reference(img, "Letter", profile)
+
+
+GLOSSY2_TPL = CAP / "primaries__glossy2__std__a.prn"           # 4x6, bordered, 600 dpi
+
+
+def glossy2_reference(img):
+    """Glossy II: 600 dpi, 2 dots per pixel; the table in 600 dpi levels (drop units x 4);
+    4-bit dots up to 8, the packed Chroma Optimizer up to 4."""
+    levels, chans, amount, black = color.load_lut(ROOT / "data/canon_glossy2_std_4x6.npz")
+    lut = (levels, chans, amount * 4, black * 4)
+    tops = {ch: 4 if ch == "P" else 8 for ch in chans}
+    planes = color.render(img, 2, (70, 80), (3412, 2240), max_levels=tops, lut=lut)
+    return writer.build_job(GLOSSY2_TPL.read_bytes(), planes)
+
+
+def test_glossy2_4x6_matches_reference(filt):
+    img = make_image(seed=5)
+    settime = GLOSSY2_TPL.read_bytes().split(b"SetTime=")[1][:14].decode()
+    got = run(filt, [(img, (288, 432))], "Glossy2", settime)
+    assert got == glossy2_reference(img)
+    job = stream.parse(got)
+    assert job.resolution == (600, 600) and str(job.formats_for()["P"]) == "4/6"
 
 
 def test_printable_area_raster(filt):
@@ -198,6 +220,9 @@ def test_blank_page_is_canons(filt):
     ("Profile=HawksTune", "PhotoProPlat", "Hawk's Tune"),     # older option still works
     ("Profile=Canon MediaType=HawksTune", None, "Canon"),
     ("", "old:HawksTune", "Hawk's Tune"),                     # queue set up by driver 0.1
+    ("MediaType=PhotoPlusGloss2", "HawksTune", "Canon"),
+    ("MediaType=photo-plus-gloss2", None, "Canon"),
+    ("", "PhotoPlusGloss2", "Canon"),
 ])
 def test_colours_follow_media_type(filt, tmp_path, options, default, want):
     """Hawk's Tune is chosen as a paper (Media Type), from the job or the queue's PPD."""
@@ -213,6 +238,8 @@ def test_colours_follow_media_type(filt, tmp_path, options, default, want):
                        capture_output=True, env=env, check=True)
     assert f"colour profile {want}\n".encode() in p.stderr
     assert b"WARNING" not in p.stderr
+    gloss2 = "gloss2" in (options if "MediaType" in options else default or "").lower()
+    assert (b"Photo Paper Plus Glossy II," in p.stderr) == gloss2
 
 
 def test_unknown_media_type_warns(filt):

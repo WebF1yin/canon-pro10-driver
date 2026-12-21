@@ -57,9 +57,9 @@ Letter up), not Canon's.
   (3.5% on 4x6, 1% on 14x17); none at the slider's minimum, 2.8 mm at its maximum.
   The edges can smudge or print slightly worse at the top and bottom on some papers.
 
-**Driver now:** 4x6 (ink 66 / 67 / 47 / 119 at 1/600 in past left / right / top / bottom,
-from Canon's capture; R33 printed with no white edges). **Needs:** the other sizes, and
-the slider (batch 02 part B).
+**Driver now (0.3):** all 12 of these borderless, each with the page setup Canon sends
+(ink 66 / 67 / 47 / 119 at 1/600 in past left / right / top / bottom; R33 printed on 4x6
+with no white edges), and Canon's default enlargement. **Needs:** the slider.
 
 ## Media types (driver names)
 
@@ -80,17 +80,17 @@ the slider (batch 02 part B).
 | Canvas | no | 30 mm | | |
 | Printable disc | no | disc | | |
 
-Matte, plain and fine-art media use Matte Black and send a different raster (packed
-`24 00 06` format), which the driver doesn't write yet.
+Plain, fine-art and canvas media use Matte Black; Matte Photo Paper uses Photo Black.
+At Standard quality the photo papers other than Pro Platinum print at 600 dpi with
+4-bit inks and the Chroma Optimizer in the packed `24 00 06` code (decoded: see
+[protocol/README.md](protocol/README.md)).
 
-**Driver now:** two Media Type choices, both in Pro Platinum mode: Photo Paper Pro
-Platinum (Canon's colours) and "Budget glossy - Hawk's Tune" (lighter, less ink).
-**Planned:** add each media type from batch 02 part D. Plus Glossy II is already captured
-on 4x6 (`primaries__glossy2__std__a`, `rgb_cube9__glossy2__std__a`) but is a different
-raster: 600 dpi (ESC (d `02 58 02 58`), another ESC (t format (`80 80 01 04 00 10`),
-and ESC (c `30 1d 02`, (P media `32`, (l `34 23 00`, (J `08`), with its Chroma
-Optimizer in the packed `24 00 06` code that is only half decoded. Batch 02 part C is
-meant to finish that code; then the writer gets the 600 dpi format.
+**Driver now:** three Media Type choices: Photo Paper Pro Platinum (Canon's colours,
+1200 dpi), Photo Paper Plus Glossy II (Canon's Standard mode for it: 600 dpi, ESC (c
+`30 1d 02`, (P media `32`, (l `34 23 00`, its own ink table from
+`rgb_cube9__glossy2__std__a`) and "Budget glossy - Hawk's Tune" (Pro Platinum mode,
+lighter, less ink). **Planned:** the other media types from batch 02 part D, each once
+its colour cube (part G) is captured.
 
 ## Inks and status
 

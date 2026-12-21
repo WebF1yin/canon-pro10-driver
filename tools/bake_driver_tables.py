@@ -2,9 +2,10 @@
 
 Writes driver/src/pro10-tables.h and data/hawks_tune_grid33.npz:
 
-- Canon's Pro Platinum RGB -> ink table (9^3 x 10 inks), measured on 4x6
-  (data/canon_proplat_std_4x6.npz), with the recipe for exact black. Pro Platinum
-  Letter sends the same ESC (P media code (0x33) and the same table (batch 02).
+- Canon's RGB -> ink tables (9^3 x 10 inks), measured on 4x6, with the recipe for
+  exact black: Pro Platinum (data/canon_proplat_std_4x6.npz; every size uses it,
+  batch 02) and Plus Glossy II Standard (data/canon_glossy2_std_4x6.npz, scaled to
+  600 dpi dot levels, Q empty).
 - Hawk's Tune as a 33^3 sRGB -> sRGB grid: lift() then colour_correct(), which are
   too slow per pixel. Values in 1/256 sRGB steps (exact in float32). The filter
   looks the grid up first, then Canon's table: color.separate(grid=load_grid())
@@ -25,6 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pro10re import color  # noqa: E402
 
 ROOT = color.ROOT
+# name in the C filter, Canon table, scale to the dot levels the filter sends: the tables
+# are in drop units (1200 dpi levels); a 600 dpi level holds 4 of them.
+PAPERS = [("proplat", ROOT / "data/canon_proplat_std_4x6.npz", 1.0),
+          ("glossy2", ROOT / "data/canon_glossy2_std_4x6.npz", 4.0)]
+DESCRIPTION = {"proplat": "Canon Photo Paper Pro Platinum, 1200 dpi",
+               "glossy2": "Canon Photo Paper Plus Glossy II, Standard, 600 dpi (no Q)"}
 HEADER = ROOT / "driver/src/pro10-tables.h"
 N = 33
 
@@ -71,12 +78,16 @@ def main() -> int:
     np.savez_compressed(color.HAWKS_TUNE_GRID, levels=lv, q=q)
 
     tabs = {}
-    for name, path in (("4x6", ROOT / "data/canon_proplat_std_4x6.npz"),):
+    for name, path, units in PAPERS:
         levels, chans, amount, black = color.load_lut(path)
-        assert chans == "CMYcmRkHPQ", chans
         if black is None:                       # measured on that size: the corner is it
             black = amount[0, 0, 0]
-        tabs[name] = (levels, amount, black)
+        if chans != "CMYcmRkHPQ":               # Glossy II has no Q: pad it
+            assert chans == "CMYcmRkHP", chans
+            amount = np.concatenate([amount, np.zeros(amount.shape[:3] + (1,), amount.dtype)], -1)
+            black = np.concatenate([black, np.zeros(1, black.dtype)])
+        assert np.array_equal(levels, tabs[next(iter(tabs))][0]) if tabs else True
+        tabs[name] = (levels, amount * units, black * units, path)   # x 4 is exact in float32
     noise = color.noise_tile().astype(np.float64)
     ranks = np.round(noise * 16384 - 0.5).astype(np.int64)
     assert np.array_equal(((ranks + 0.5) / 16384).astype(np.float32), color.noise_tile())
@@ -90,11 +101,12 @@ def main() -> int:
         '#define PRO10_LUT_CHANNELS "CMYcmRkHPQ"',
         f"#define PRO10_HAWK_N {N}",
         "",
-        "static const float pro10_lut_levels[PRO10_LUT_N] = {" + c_floats(tabs["4x6"][0]) + "};",
+        "static const float pro10_lut_levels[PRO10_LUT_N] = {" + c_floats(tabs["proplat"][0]) + "};",
     ]
-    for name, (levels, amount, black) in tabs.items():
+    for name, (levels, amount, black, path) in tabs.items():
         src += ["",
-                f"/* Canon Pro Platinum, {name}: ink amounts in level-1 dot units, [r][g][b][ink]. */",
+                f"/* {DESCRIPTION[name]} ({path.name}): ink amounts in dot levels at the paper's "
+                "resolution, [r][g][b][ink]. */",
                 f"static const float pro10_lut_{name}[PRO10_LUT_N * PRO10_LUT_N * PRO10_LUT_N"
                 " * PRO10_LUT_INKS] = {", c_floats(amount), "};",
                 f"static const float pro10_black_{name}[PRO10_LUT_INKS] = {{{c_floats(black)}}};"]
