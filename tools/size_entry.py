@@ -13,7 +13,8 @@ borderless capture of the same size (..._<size>-bl.prn). It prints:
     Platinum table (measured on 4x6), or the one from the first exploratory Letter
     jobs, whose ESC (P media byte 0x43 came from another paper setting. They differ
     in the Chroma Optimizer (P, Q). Plus Glossy II jobs are matched to its 4x6 table;
-  - the line for SIZES in driver/src/rastertopro10.c and the lines for the PPD.
+  - the line for SIZES in tools/make_sizes.py, which writes the C filter's table
+    and the PPD's sizes.
 
 Usage:  uv run tools/size_entry.py BORDERED.prn [BORDERLESS.prn]
 """
@@ -27,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import make_sizes  # noqa: E402
 from pro10re import color, stream  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,19 +38,6 @@ TABLES = {"4x6": ROOT / "data/canon_proplat_std_4x6.npz",          # Pro Platinu
           "media43": ROOT / "data/canon_proplat_std_cube9.npz"}     # the 0x43 jobs: paper unknown
 
 # PPD names (Adobe / CUPS, so CUPS maps them to PWG names) for the PRO-10's sizes.
-KNOWN = [  # keyword, text, width mm, height mm
-    ("3.5x5", "L, 3.5 x 5 in", 89, 127), ("4x6", "4 x 6 in", 101.6, 152.4),
-    ("5x7", "5 x 7 in", 127, 177.8), ("2L", "2L, 127 x 178 mm", 127, 178),
-    ("8x10", "8 x 10 in", 203.2, 254),
-    ("10x12", "10 x 12 in", 254, 304.8), ("Letter", "US Letter", 215.9, 279.4),
-    ("Legal", "US Legal", 215.9, 355.6), ("Tabloid", "11 x 17 in", 279.4, 431.8),
-    ("14x17", "14 x 17 in", 355.6, 431.8), ("A5", "A5", 148, 210), ("A4", "A4", 210, 297),
-    ("A3", "A3", 297, 420), ("SuperB", "A3+, 13 x 19 in", 329, 483),
-    ("B5", "B5 (JIS)", 182, 257), ("B4", "B4 (JIS)", 257, 364),
-    ("Postcard", "Hagaki, 100 x 148 mm", 100, 148),
-    ("DoublePostcardRotated", "Hagaki 2, 200 x 148 mm", 200, 148),
-]
-
 # testimages make_sizes: 33 patches on the 9-level table's nodes, 6 columns.
 NODES = [(r, g, b) for r in (0, 128, 255) for g in (0, 128, 255) for b in (0, 128, 255)] \
     + [(v, v, v) for v in (32, 64, 96, 160, 192, 224)]
@@ -241,15 +230,13 @@ def match_table(chans: str, amount: np.ndarray, tables=None) -> dict[str, tuple[
 
 
 def ppd_name(paper_w: int, paper_h: int) -> tuple[str, str]:
-    mm = lambda v: v / 600 * 25.4  # noqa: E731
-    best = min(KNOWN, key=lambda k: abs(k[2] - mm(paper_w)) + abs(k[3] - mm(paper_h)))
-    if abs(best[2] - mm(paper_w)) + abs(best[3] - mm(paper_h)) > 2:
+    """PPD keyword and menu text of the known size nearest this paper (1/600 in)."""
+    plain = [z for z in make_sizes.SIZES if "." not in z[0]]       # not the Art Paper Margin variants
+    best = min(plain, key=lambda z: abs(z[3] - paper_w) + abs(z[4] - paper_h))
+    if abs(best[3] - paper_w) + abs(best[4] - paper_h) > 48:      # 2 mm
+        mm = lambda v: v / 600 * 25.4  # noqa: E731
         return "Custom", f"{mm(paper_w):.0f} x {mm(paper_h):.0f} mm"
     return best[0], best[1]
-
-
-def pt(v: int) -> str:
-    return f"{v * 72 / 600:.2f}".rstrip("0").rstrip(".")
 
 
 def main() -> int:
@@ -304,23 +291,11 @@ def main() -> int:
 
     if glossy2:
         print("  (Plus Glossy II: the driver has no writer or table for it yet; the line below is for reference)")
-    print("\n/* driver/src/rastertopro10.c, SIZES */")
-    print(f'  {{"{kw}", {w_pt}, {h_pt}, {a["paper_w"]}, {a["paper_h"]}, 0x{a["size_code"]:02x}, '
-          f'0x{a["media_code"]:02x}, 0x{a["byte7"]:02x}, {a["left"]}, {a["right"]}, {a["top"]}, '
-          f'{a["bottom"]}, {bl[0]}, {bl[1]}, {bl[2]}, {bl[3]},\n   pro10_lut_4x6, pro10_black_4x6}},')
-    area = f'"{pt(a["left"])} {pt(a["bottom"])} {pt(a["paper_w"] - a["right"])} {pt(a["paper_h"] - a["top"])}"'
-    print("\n*% driver/ppd/canon-pro10.ppd")
-    for key in ("PageSize", "PageRegion"):
-        print(f'*{key} {kw}/{text}: "<</PageSize[{w_pt} {h_pt}]/ImagingBBox null>>setpagedevice"')
-        if ns.borderless:
-            print(f'*{key} {kw}.Fullbleed/{text} (Borderless): '
-                  f'"<</PageSize[{w_pt} {h_pt}]/ImagingBBox null>>setpagedevice"')
-    print(f"*ImageableArea {kw}/{text}: {area}")
-    if ns.borderless:
-        print(f'*ImageableArea {kw}.Fullbleed/{text} (Borderless): "0 0 {w_pt} {h_pt}"')
-    print(f'*PaperDimension {kw}/{text}: "{w_pt} {h_pt}"')
-    if ns.borderless:
-        print(f'*PaperDimension {kw}.Fullbleed/{text} (Borderless): "{w_pt} {h_pt}"')
+    stem = ns.bordered.stem.split("__")[-1]
+    bl_txt = f"({bl[0]}, {bl[1]}, {bl[2]}, {bl[3]})" if ns.borderless else "None"
+    print("\n# tools/make_sizes.py, SIZES (then run it: it writes the C table and the PPD)")
+    print(f'    ("{kw}", "{text}", "{stem}", {a["paper_w"]}, {a["paper_h"]}, 0x{a["size_code"]:02x}, '
+          f'0x{a["byte7"]:02x}, ({a["left"]}, {a["right"]}, {a["top"]}, {a["bottom"]}), {bl_txt}),')
     return 1 if diff else 0
 
 

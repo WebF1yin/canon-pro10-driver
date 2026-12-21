@@ -159,15 +159,14 @@ def test_borderless_crops_white_hairlines(filt):
         assert np.array_equal(band(a), band(planes[1][ch])), ch
 
 
-def test_borderless_unknown_size_prints_bordered(filt):
-    img = letter_image()
-    _, settime, pt, *_ = SIZES["Letter"]
-    env = dict(os.environ, PRO10_SETTIME=settime)
+def test_borderless_without_canon_borderless_prints_bordered(filt):
+    """Legal has no borderless mode in Canon's driver: the page prints with borders."""
+    img = np.full((8, 8, 3), 255, np.uint8)
     p = subprocess.run([str(filt), "1", "u", "t", "1", ""],
-                       input=cupsraster.raster([(img, pt, (0, 0, 612, 792), "Letter.Borderless")]),
-                       capture_output=True, env=env, check=True)
+                       input=cupsraster.raster([(img, (612, 1008), (0, 0, 612, 1008), "Legal.Borderless")]),
+                       capture_output=True, check=True)
     assert b"printing with borders" in p.stderr
-    assert b"\x1b(p\x2e\x00\x02\x82" in p.stdout                 # Letter's bordered ESC (p
+    assert b"\x1b(p\x2e\x00\x03\x36" in p.stdout                 # Legal's bordered ESC (p
 
 
 def test_two_pages(filt):
@@ -225,7 +224,7 @@ def test_unknown_media_type_warns(filt):
 
 
 def test_unsupported_size_fails(filt):
-    img = np.full((2100, 1500, 3), 255, np.uint8)
-    p = subprocess.run([str(filt), "1", "u", "t", "1", ""], input=cupsraster.raster([(img, (360, 504))]),
+    img = np.full((1667, 1667, 3), 255, np.uint8)
+    p = subprocess.run([str(filt), "1", "u", "t", "1", ""], input=cupsraster.raster([(img, (400, 400))]),
                        capture_output=True)
     assert p.returncode != 0 and b"not supported" in p.stderr

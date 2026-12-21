@@ -81,5 +81,5 @@ def test_patches_found_when_the_marks_are_cut_off():
 
 
 def test_2l_is_not_5x7():
-    assert size_entry.ppd_name(3000, 4205)[0] == "2L"      # 127 x 178 mm
+    assert size_entry.ppd_name(3000, 4205)[0] == "127x178mm"   # 2L
     assert size_entry.ppd_name(3000, 4200)[0] == "5x7"     # 5 x 7 in

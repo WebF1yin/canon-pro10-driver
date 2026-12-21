@@ -46,7 +46,13 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
 
 ## Options
 
-- **Media Size**: 4 x 6 in, 4 x 6 in (Borderless), US Letter.
+- **Media Size**: every size Canon's driver offers, with Canon's margins: US
+  Letter, US Legal, 11 x 17 in, A5, A4, A3, A3+ (329 x 483 mm), B5 and B4 (JIS),
+  4 x 6, 5 x 7, 8 x 10, 10 x 12 and 14 x 17 in, L (89 x 127 mm), 2L (127 x 178 mm),
+  Hagaki (100 x 148 mm), Hagaki 2 (200 x 148 mm), and the Art Paper Margin 30
+  versions of Letter, 11 x 17, A4, A3 and A3+ (30 mm at top and bottom).
+  **Borderless** (the "(Borderless)" entries) on the sizes where Canon offers it:
+  Letter, A4, A3, A3+, 4 x 6, 5 x 7, 8 x 10, 10 x 12, 14 x 17, L, 2L and Hagaki.
 - **Media Type** (the paper; both print in Canon's Pro Platinum mode):
   - **Photo Paper Pro Platinum** (`PhotoProPlat`): the colours Canon's own driver
     gives on Canon Pro Platinum paper.
@@ -65,19 +71,23 @@ Driver 0.1 had a separate Colour Profile option (`Profile=Canon` or
 `Profile=HawksTune`). The filter still honours it, from a job or from a queue set
 up with 0.1.
 
-## Limits (version 0.2)
+## Limits (version 0.3)
 
-- Bordered margins are 3.4 mm at the sides (6.4 mm on Letter), 3 mm at the
-  top and 5 mm at the bottom. Programs that "fit to page" scale into that area.
-- Borderless on 4 x 6 only. The printer sprays ink slightly past each edge
-  (about 3 mm left and right, 2 mm at the top, 5 mm at the bottom, as Canon's
-  driver does). Like Canon's driver, this one enlarges the page about its
-  centre to cover that strip, so the picture is 1.8 mm wider than the paper on
-  each side (3.5% on 4 x 6) and that much of it is lost past each edge. That also hides the thin white lines some programs leave at the
-  page edge, which the paper's small feed offset would otherwise show on one
-  or two sides.
-- Two paper sizes, one paper mode. Other sizes, matte and fine-art modes and
-  the manual feed slot need more captures of Canon's driver, and come later.
+- Bordered margins are 3.4 mm at the sides (6.4 mm on Letter and Legal), 3 mm
+  at the top and 5 mm at the bottom. Programs that "fit to page" scale into that
+  area.
+- Borderless: the printer sprays ink slightly past each edge (about 3 mm left
+  and right, 2 mm at the top, 5 mm at the bottom, as Canon's driver does). Like
+  Canon's driver, this one enlarges the page about its centre to cover that
+  strip, so the picture is 1.8 mm wider than the paper on each side (3.5% on
+  4 x 6, 1% on 14 x 17) and that much of it is lost past each edge. That also
+  hides the thin white lines some programs leave at the page edge, which the
+  paper's small feed offset would otherwise show on one or two sides.
+- All sizes print from the rear tray, as Canon's driver sends them (14 x 17
+  included). One paper mode so far (Pro Platinum, with Hawk's Tune as a
+  variant); other papers and the manual feed slot come later.
+- Only 4 x 6 and Letter have been printed so far; the other sizes send exactly
+  Canon's page setup (`tests/test_sizes.py`) but haven't been on paper yet.
 - Images print at 300 dpi (each pixel becomes 4 x 4 printer dots).
 - Tested over the network (IPP). USB should work, since the printer reads the
   same job format, but hasn't been tried.
@@ -85,7 +95,7 @@ up with 0.1.
 ## How it works
 
 `rastertopro10` reads CUPS raster (8-bit RGB, 300 dpi). Each pixel goes through
-the chosen profile, then Canon's RGB-to-ink table for the paper size, to the
+the chosen profile, then Canon's RGB-to-ink table for the paper, to the
 amount of each ink. A blue-noise threshold turns the amounts into dots. The dots
 are packed two bits per dot, compressed, and framed as the printer expects. The
 colour tables are compiled in (`src/pro10-tables.h`), so the driver needs

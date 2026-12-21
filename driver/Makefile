@@ -8,7 +8,7 @@ LDLIBS += $(shell cups-config --libs 2>/dev/null || echo -lcups)
 
 all: rastertopro10
 
-rastertopro10: src/rastertopro10.c src/pro10-tables.h
+rastertopro10: src/rastertopro10.c src/pro10-tables.h src/pro10-sizes.h
 	$(CC) $(CFLAGS) -o $@ src/rastertopro10.c $(LDFLAGS) $(LDLIBS)
 
 clean:
