@@ -148,6 +148,25 @@ gloss where there is little ink and Q coats the dense areas. Glossy II gets only
 P (600 dpi, packed format) and Matte/Plain get neither. Blank paper gets no CO
 in any mode (driver default, presumably "Auto").
 
+**How Canon mixes inks** (Pro Platinum, Standard; `primaries` and `gray_ramp`
+captures, percent of pixels inked, all level 1 unless noted):
+
+| Patch | Canon's inks |
+|---|---|
+| Black | k 100% (two-thirds level 2), nothing else |
+| Red | R 84%, M 55%, Y 12%, m 11% |
+| Green | c 67%, Y 56%, C 4% |
+| Blue | C 47%, M 49%, c 29%, m 32% |
+| Cyan (sRGB) | c 84%, Y 8%, C 1.5% |
+| Magenta (sRGB) | m 90%, M 52%, c 34% |
+| Gray ramp 242→191 | c, m, Y only (m ≈ 2×c ≈ 5×Y) |
+| Gray ramp 178→89 | H rises 23% → 98%, c/m/Y fade, a little C/M/Y |
+| Gray ramp 76→13 | H full then falling, k rises 8% → 95%, C/M/Y 8–18% |
+
+So the driver color-manages sRGB into the gamut: light inks carry the pale
+primaries, Red replaces most of the M+Y in reds, Gray carries neutrals, and only
+pure black uses level 2.
+
 ## Printer facts [P] (IPP Get-Printer-Attributes, 2026-12-20)
 
 ```
@@ -248,3 +267,7 @@ mostly **big-endian** (e.g. `ESC (d` = ydpi16, xdpi16; `ESC (e` = line count).
 - How the CO amount is computed, and what the driver's Chroma Optimizer
   setting (Auto / Overall) changes.
 - Luster, Semi-gloss and fine-art media codes (not captured yet).
+- Gutenprint's CUPS filter with `StpiShrinkOutput=Crop` or `Expand` gives an
+  all-black page on the PRO-10 (k everywhere). The default, Shrink, works but
+  scales a 4x6 page unevenly (0.931 × 0.944) into the printable area. Generic
+  Gutenprint code, not investigated yet.

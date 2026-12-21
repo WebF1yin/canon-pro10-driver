@@ -151,3 +151,22 @@ A dropped job reads `completed` about 10 s after upload; a printed one takes abo
   cyan and blue print. Color is untuned: the cyan patch is a dark mid-blue (100% C at level 1,
   no photo cyan), blue is near-black (100% C + 100% M, no ink limit), the dark gray is
   purple-tinted. Next: ink amounts, Gray, Red and Chroma Optimizer (Phase 6).
+
+# Series 4: Gray ink and the shade-order fix (2026-12-20)
+
+Gutenprint now drives H as a light shade of k (value 0.4), and `canon_setup_channel`
+passes shades dark first (see docs/gutenprint-notes.md, bug 1). Rendered with
+`tools/gp_job.sh` (default Shrink placement).
+
+## R16 — L: gray ramp through the Linux chain
+
+- `replays/L_gp_grayramp_gray_ink.prn`, 2681652 bytes, sha256 `c3e0b5187153482d…`. Job 42.
+- Expected from the job data: highlights c/m/Y, H rising to 76% at step 13, k taking
+  over from step 14, pure black k 100%. Monotonic.
+- Result: (pending photo)
+
+## R17 — M: primaries through the Linux chain, shade fix
+
+- `replays/M_gp_primaries_shadefix.prn`, 3069783 bytes, sha256 `f375880321a239b5…`. Job 43.
+- Green now gets C 100% (was 56%, wrapped). Saturated patches still use 100% dark ink.
+- Result: (pending photo)

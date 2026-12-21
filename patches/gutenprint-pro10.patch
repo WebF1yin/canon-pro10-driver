@@ -1,7 +1,7 @@
 From 5a2b58b5d9fe11ad7650e5511c4af0656cf87d5a Mon Sep 17 00:00:00 2001
 From: WebF1yin <28853569+WebF1yin@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 16:54:05 -0800
-Subject: [PATCH] canon: experimental PIXMA PRO-10 (1200x1200 photo, Pro
+Subject: [PATCH 1/2] canon: experimental PIXMA PRO-10 (1200x1200 photo, Pro
  Platinum, 6 of 11 inks)
 
 The PRO-10 drops any job whose ESC (t / ESC (L do not declare all 11
@@ -280,6 +280,95 @@ index acaa5ec..0bf2e7e 100644
        <!-- Canon MPC400 family -->
        <printer translate="name" name="Canon SmartBase MPC400" driver="bjc-SmartBase-MPC400" manufacturer="Canon" model="16000400" parameters="PIXMA_iP4000_params">EXPERIMENTAL</printer>
        <printer translate="name" name="Canon SmartBase MPC600F" driver="bjc-SmartBase-MPC600F" manufacturer="Canon" model="16000400" parameters="PIXMA_iP4000_params">EXPERIMENTAL</printer>
+-- 
+2.56.1
+
+
+From 0960f8e99274d05b2d7baef0a575f39c0039a06a Mon Sep 17 00:00:00 2001
+From: WebF1yin <28853569+WebF1yin@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 17:15:08 -0800
+Subject: [PATCH 2/2] canon: drive PRO-10 Gray as a light shade of k; fix
+ light/dark shade order
+
+canon_setup_channel prepended each shade, so stp_dither_set_inks_full saw
+them light first, the reverse of what the channel split expects (the Epson
+driver passes them dark first). Light inks were underused and the dark
+ink's amount (val / light value) overflowed 16 bits and wrapped. This
+changes output for every Canon model with light inks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/main/canon-inks.h  |  5 +++--
+ src/main/print-canon.c | 24 ++++++++++++------------
+ 2 files changed, 15 insertions(+), 14 deletions(-)
+
+diff --git a/src/main/canon-inks.h b/src/main/canon-inks.h
+index 4830c24..dc68d5e 100644
+--- a/src/main/canon-inks.h
++++ b/src/main/canon-inks.h
+@@ -1381,7 +1381,8 @@ static const canon_inkset_t canon_11_C16M16Y16k16_inkset[] = {
+ /* PIXMA PRO-10, Pro Platinum mode: 11 ESC (t slots in the printer's ESC (L order
+    C M Y K c m R k H P Q, 2 bits per pixel. Red (R), Gray (H) and the Chroma
+    Optimizer (P, Q) are not driven yet: their slots stay empty. Black is Photo Black (k). */
+-/* PRO-10 ESC (t slots: C M Y K c m R k H P Q. Density 0.0 = declared but not used yet */
++/* PRO-10 ESC (t slots: C M Y K c m R k H P Q. Density 0.0 = declared but not used yet.
++   Dark ink before its light shade (C before c, k before H), as canon_setup_channels expects. */
+ static const canon_inkset_t canon_11_C4M4Y4c4m4k4_inkset[] = {
+         {'C',1.0,&canon_2b_4l_ink},
+         {'M',1.0,&canon_2b_4l_ink},
+@@ -1391,7 +1392,7 @@ static const canon_inkset_t canon_11_C4M4Y4c4m4k4_inkset[] = {
+         {'m',0.5,&canon_2b_4l_ink},
+         {'R',0.0,&canon_2b_4l_ink},
+         {'k',1.0,&canon_2b_4l_ink},
+-        {'H',0.0,&canon_2b_4l_ink},
++        {'H',0.4,&canon_2b_4l_ink}, /* gray: light shade of k, first guess from Canon's gray ramp */
+         {'P',0.0,&canon_2b_3l_ink},
+         {'Q',0.0,&canon_2b_3l_ink}
+ };
+diff --git a/src/main/print-canon.c b/src/main/print-canon.c
+index 4c8d23e..05c8f62 100644
+--- a/src/main/print-canon.c
++++ b/src/main/print-canon.c
+@@ -5637,19 +5637,18 @@ static int canon_setup_channel(stp_vars_t *v,canon_privdata_t* privdata,int chan
+         /* add channel to the dither engine */
+         stp_dither_add_channel(v, current->buf , channel , subchannel);
+ 
+-        /* add shades to the shades array */
++        /* add shades to the shades array.
++           Inks arrive dark first (C before c, k before H) and stp_dither_set_inks_full
++           wants shades in that order, like the Epson driver passes them ("1.0 0.35"):
++           it gives the last shade to subchannel 0, so the channel split lookup table
++           sees the lightest value first. Prepending here (as before) reversed that,
++           so light inks were underused and the dark ink's amount, val / light_value,
++           overflowed 16 bits and wrapped (visible on the PRO-10 gray ramp). */
+         *shades = stp_realloc(*shades,(subchannel + 1) * sizeof(stp_shade_t));
+-	/* move previous shades up one position as set_inks_full expects the subchannels first */
+-	if(subchannel)
+-		memmove(*shades + 1,*shades,sizeof(stp_shade_t) * subchannel);
+-        (*shades)[0].value = ink->density;
++        (*shades)[subchannel].value = ink->density;
+ 	stp_dprintf(STP_DBG_CANON, v, "canon_setup_channel: ink->density %.3f\n", ink->density);
+-        (*shades)[0].numsizes = ink->ink->numsizes;
+-	/* test for 4-4 inket with 8 levels spaced every 2nd */
+-	/*if (ink->ink->bits == 4)
+-	  (*shades)[0].numsizes = 8;*/
+-
+-        (*shades)[0].dot_sizes = ink->ink->dot_sizes;
++        (*shades)[subchannel].numsizes = ink->ink->numsizes;
++        (*shades)[subchannel].dot_sizes = ink->ink->dot_sizes;
+         return 1;
+     }
+     return 0;
+@@ -5695,7 +5694,8 @@ static void canon_setup_channels(stp_vars_t *v,canon_privdata_t* privdata){
+             /* find K and k inks */
+             for(i=0;i<privdata->mode->num_inks;i++){
+                 const canon_inkset_t* ink = &privdata->mode->inks[i];
+-                if(ink->channel == primary[channel] || ink->channel == secondary[channel]) {
++                /* 'H' (gray, e.g. PRO-10) is a light black: a further shade of the black channel */
++                if(ink->channel == primary[channel] || ink->channel == secondary[channel] || ink->channel == 'H') {
+                     subchannel += canon_setup_channel(v,privdata,channel,subchannel,ink,&shades);
+ 		    /* Gernot: add */
+ 		    stp_dprintf(STP_DBG_CANON, v, "canon_setup_channels: got a black channel\n");
 -- 
 2.56.1
 
