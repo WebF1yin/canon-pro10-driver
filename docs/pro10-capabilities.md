@@ -75,10 +75,13 @@ the slider (batch 02 part B).
 Matte, plain and fine-art media use Matte Black and send a different raster (packed
 `24 00 06` format), which the driver doesn't write yet.
 
-**Driver now:** Pro Platinum colours (Canon profile) and Hawk's Tune (lighter, for budget
-glossy). **Planned:** make Hawk's Tune a Media Type choice ("budget glossy") rather than a
-separate option, since it belongs to the paper. Then add each media type from batch 02
-part C.
+**Driver now:** two Media Type choices, both in Pro Platinum mode: Photo Paper Pro
+Platinum (Canon's colours) and "Budget glossy - Hawk's Tune" (lighter, less ink).
+**Planned:** add each media type from batch 02 part C. Plus Glossy II is already captured
+on 4x6 (`primaries__glossy2__std__a`, `rgb_cube9__glossy2__std__a`) but is a different
+raster: 600 dpi (ESC (d `02 58 02 58`), another ESC (t format (`80 80 01 04 00 10`),
+and ESC (c `30 1d 02`, (P media `32`, (l `34 23 00`, (J `08`). The writer needs that
+format before it can be added.
 
 ## Inks and status
 

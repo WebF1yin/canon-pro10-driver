@@ -39,10 +39,13 @@ def filt():
     return FILTER
 
 
+MEDIA = {"Canon": "PhotoProPlat", "HawksTune": "HawksTune"}   # colours -> paper choice
+
+
 def run(filt, pages, profile, settime):
     env = dict(os.environ, PRO10_SETTIME=settime)
     env.pop("PPD", None)
-    p = subprocess.run([str(filt), "1", "test", "test", "1", f"Profile={profile}"],
+    p = subprocess.run([str(filt), "1", "test", "test", "1", f"MediaType={MEDIA[profile]}"],
                        input=cupsraster.raster(pages), capture_output=True, env=env, check=True)
     return p.stdout
 
@@ -185,6 +188,40 @@ def test_blank_page_is_canons(filt):
     settime = canon.split(b"SetTime=")[1][:14].decode()
     white = np.full((1800, 1200, 3), 255, np.uint8)
     assert run(filt, [(white, (288, 432))], "Canon", settime) == canon
+
+
+@pytest.mark.parametrize("options, default, want", [
+    ("MediaType=HawksTune", None, "Hawk's Tune"),
+    ("MediaType=PhotoProPlat", "HawksTune", "Canon"),        # the job's choice wins
+    ("MediaType=hawks-tune", None, "Hawk's Tune"),            # PWG spelling
+    ("", "HawksTune", "Hawk's Tune"),                         # the queue's default
+    ("", None, "Canon"),                                      # the PPD as shipped
+    ("Profile=HawksTune", "PhotoProPlat", "Hawk's Tune"),     # older option still works
+    ("Profile=Canon MediaType=HawksTune", None, "Canon"),
+    ("", "old:HawksTune", "Hawk's Tune"),                     # queue set up by driver 0.1
+])
+def test_colours_follow_media_type(filt, tmp_path, options, default, want):
+    """Hawk's Tune is chosen as a paper (Media Type), from the job or the queue's PPD."""
+    ppd = (DRIVER / "ppd/canon-pro10.ppd").read_text(encoding="latin-1")
+    if default and default.startswith("old:"):              # 0.1's PPD had a Profile option
+        ppd = ppd.replace("*OpenUI *MediaType", f"*DefaultProfile: {default[4:]}\n*OpenUI *MediaType")
+    elif default:
+        ppd = ppd.replace("*DefaultMediaType: PhotoProPlat", f"*DefaultMediaType: {default}")
+    (tmp_path / "q.ppd").write_text(ppd, encoding="latin-1")
+    env = dict(os.environ, PPD=str(tmp_path / "q.ppd"))
+    white = np.full((1800, 1200, 3), 255, np.uint8)
+    p = subprocess.run([str(filt), "1", "u", "t", "1", options], input=cupsraster.raster([(white, (288, 432))]),
+                       capture_output=True, env=env, check=True)
+    assert f"colour profile {want}\n".encode() in p.stderr
+    assert b"WARNING" not in p.stderr
+
+
+def test_unknown_media_type_warns(filt):
+    white = np.full((1800, 1200, 3), 255, np.uint8)
+    env = {k: v for k, v in os.environ.items() if k != "PPD"}
+    p = subprocess.run([str(filt), "1", "u", "t", "1", "MediaType=Matte"], input=cupsraster.raster([(white, (288, 432))]),
+                       capture_output=True, env=env, check=True)
+    assert b'unknown MediaType "Matte"' in p.stderr and b"colour profile Canon" in p.stderr
 
 
 def test_unsupported_size_fails(filt):

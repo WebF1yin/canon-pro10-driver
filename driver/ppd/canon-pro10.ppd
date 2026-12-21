@@ -1,9 +1,9 @@
 *PPD-Adobe: "4.3"
 *% SPDX-License-Identifier: GPL-2.0-or-later
 *% Canon PIXMA PRO-10: open CUPS driver (filter rastertopro10).
-*% Prints in Canon's "Photo Paper Pro Platinum" mode (1200 dpi, 10 inks), bordered.
+*% Prints in Canon's "Photo Paper Pro Platinum" mode (1200 dpi, 10 inks), bordered or borderless.
 *FormatVersion: "4.3"
-*FileVersion: "0.1.0"
+*FileVersion: "0.2.0"
 *LanguageVersion: English
 *LanguageEncoding: ISOLatin1
 *PCFileName: "PRO10.PPD"
@@ -11,7 +11,7 @@
 *Product: "(PRO-10 series)"
 *ModelName: "Canon PIXMA PRO-10"
 *ShortNickName: "Canon PIXMA PRO-10 (open)"
-*NickName: "Canon PIXMA PRO-10, open driver 0.1"
+*NickName: "Canon PIXMA PRO-10, open driver 0.2"
 *1284DeviceID: "MFG:Canon;CMD:BJL,BJRaster3,IVEC;MDL:PRO-10 series;CLS:PRINTER;DES:Canon PRO-10 series;"
 *PSVersion: "(3010.000) 0"
 *LanguageLevel: "3"
@@ -57,7 +57,9 @@
 *OpenUI *MediaType/Media Type: PickOne
 *OrderDependency: 10 AnySetup *MediaType
 *DefaultMediaType: PhotoProPlat
-*MediaType PhotoProPlat/Glossy photo paper (Pro Platinum mode): "<</MediaType(PhotoProPlat)>>setpagedevice"
+*% Hawk's Tune is a paper choice: Pro Platinum mode with lighter, less inky colours.
+*MediaType PhotoProPlat/Photo Paper Pro Platinum: "<</MediaType(PhotoProPlat)>>setpagedevice"
+*MediaType HawksTune/Budget glossy - Hawk's Tune (lighter, less ink): "<</MediaType(HawksTune)>>setpagedevice"
 *CloseUI: *MediaType
 
 *OpenUI *ColorModel/Color Mode: PickOne
@@ -71,14 +73,6 @@
 *DefaultResolution: 300dpi
 *Resolution 300dpi/300 dpi in, 1200 dpi out: "<</HWResolution[300 300]>>setpagedevice"
 *CloseUI: *Resolution
-
-*% Read by rastertopro10 from the job's options or this default.
-*OpenUI *Profile/Colour Profile: PickOne
-*OrderDependency: 20 AnySetup *Profile
-*DefaultProfile: Canon
-*Profile Canon/Canon (as Canon's own driver): ""
-*Profile HawksTune/Hawk's Tune (lighter, less ink, for budget papers): ""
-*CloseUI: *Profile
 
 *DefaultFont: Courier
 *Font Courier: Standard "(002.004S)" Standard ROM

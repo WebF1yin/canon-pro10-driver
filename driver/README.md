@@ -29,12 +29,14 @@ Add the printer in your system's printer settings: pick the PRO-10, then the
 driver **"Canon PIXMA PRO-10, open driver"**. Or do both in one step:
 
 ```sh
-sudo ./install.sh --queue PRO-10 --profile HawksTune
+sudo ./install.sh --queue PRO-10 --media HawksTune
 ```
 
 This finds the printer on the network by itself. If it can't, give the address:
 `--uri ipp://PRINTER-IP:631/ipp/printer`. `./install.sh --find` lists the PRO-10
-printers your computer can see.
+printers your computer can see. `--media` sets the paper the queue starts on
+(`PhotoProPlat`, the default, or `HawksTune`); you can change it in any print dialog.
+Running the command again updates an existing queue.
 
 CUPS 2.4 prints `lpadmin: Printer drivers are deprecated and will stop working in a
 future version of CUPS` while adding the queue. Every PPD-based driver gets it; it
@@ -45,20 +47,25 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
 ## Options
 
 - **Media Size**: 4 x 6 in, 4 x 6 in (Borderless), US Letter.
-- **Media Type**: glossy photo paper (Pro Platinum mode).
-- **Colour Profile**:
-  - **Canon**: the colours Canon's own driver gives on Canon Pro Platinum paper.
-  - **Hawk's Tune**: lighter and less inky, for budget glossy papers that print
-    dark with Canon's settings: about 2/3 stop brighter in the mid-tones (less
-    in the highlights, more in the shadows), a colour correction, deeper blues. Tuned on Canon's
-    entry-level 4x6 glossy, checked against an X-Rite ColorChecker.
+- **Media Type** (the paper; both print in Canon's Pro Platinum mode):
+  - **Photo Paper Pro Platinum** (`PhotoProPlat`): the colours Canon's own driver
+    gives on Canon Pro Platinum paper.
+  - **Budget glossy - Hawk's Tune** (`HawksTune`): lighter and less inky, for
+    budget glossy papers that print dark with Canon's settings: about 2/3 stop
+    brighter in the mid-tones (less in the highlights, more in the shadows), a
+    colour correction, deeper blues. Tuned on Canon's entry-level 4x6 glossy,
+    checked against an X-Rite ColorChecker.
 
-Set a default once: `lpadmin -p PRO-10 -o Profile=HawksTune`, or choose in the
-print dialog each time. From the command line:
-`lp -d PRO-10 -o media=4x6 -o Profile=HawksTune photo.jpg`, or
+Pick the paper in the print dialog, or set the queue's default once:
+`lpadmin -p PRO-10 -o MediaType=HawksTune`. From the command line:
+`lp -d PRO-10 -o media=4x6 -o MediaType=HawksTune photo.jpg`, or
 `-o PageSize=4x6.Fullbleed` for borderless.
 
-## Limits (version 0.1)
+Driver 0.1 had a separate Colour Profile option (`Profile=Canon` or
+`Profile=HawksTune`). The filter still honours it, from a job or from a queue set
+up with 0.1.
+
+## Limits (version 0.2)
 
 - Bordered margins are 3.4 mm at the sides (6.4 mm on Letter), 3 mm at the
   top and 5 mm at the bottom. Programs that "fit to page" scale into that area.

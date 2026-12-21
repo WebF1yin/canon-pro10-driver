@@ -17,7 +17,9 @@
  * pro10re.writer.build_job() write (tests/test_driver.py).
  *
  * Usage (as CUPS runs it): rastertopro10 job user title copies options [file]
- * Option "Profile": Canon or HawksTune (default: the PPD's *DefaultProfile).
+ * Option "MediaType": PhotoProPlat (Canon's colours) or HawksTune (budget glossy,
+ * Hawk's Tune colours); default: the PPD's *DefaultMediaType. The older option
+ * "Profile" (Canon or HawksTune) is still honoured, from the job or the PPD.
  * Environment: PRO10_SETTIME=YYYYMMDDhhmmss fixes the BJL time stamp (tests).
  */
 
@@ -352,41 +354,59 @@ static void write_block(const block_t *b)
 /* ------------------------------------------------------------------------ */
 /* Options                                                                   */
 
-static int profile_is_hawk(const char *v)
+/* Hawk's Tune is chosen as a paper: MediaType "HawksTune" (budget glossy) prints in
+ * Pro Platinum mode with the Hawk's Tune colours; "PhotoProPlat" with Canon's. The
+ * value is compared on letters and digits only, so a PWG name ("hawks-tune") works too.
+ * The old option "Profile" (Canon or HawksTune), from a job or a queue set up with
+ * driver 0.1, still wins. */
+static int value_is_hawk(const char *name, const char *v)
 {
   char buf[32];
   size_t j = 0;
-  for (; *v && j < sizeof buf - 1; v++)
-    if (isalnum((unsigned char)*v))
-      buf[j++] = tolower((unsigned char)*v);
+  for (const char *c = v; *c && j < sizeof buf - 1; c++)
+    if (isalnum((unsigned char)*c))
+      buf[j++] = tolower((unsigned char)*c);
   buf[j] = 0;
   if (!strcmp(buf, "hawkstune"))
     return 1;
-  if (strcmp(buf, "canon"))
-    fprintf(stderr, "WARNING: rastertopro10: unknown Profile \"%s\", using Canon\n", v);
+  if (strcmp(buf, "photoproplat") && strcmp(buf, "canon"))
+    fprintf(stderr, "WARNING: rastertopro10: unknown %s \"%s\", using Canon colours\n", name, v);
   return 0;
+}
+
+static int ppd_default(const char *keyword, char *val, size_t size)  /* *DefaultKeyword: val */
+{
+  const char *ppd = getenv("PPD");
+  FILE *f = ppd ? fopen(ppd, "r") : NULL;
+  char line[256];
+  size_t kl = strlen(keyword);
+  int found = 0;
+  while (f && !found && fgets(line, sizeof line, f))
+    if (!strncmp(line, "*Default", 8) && !strncmp(line + 8, keyword, kl) && line[8 + kl] == ':') {
+      char *p = line + 9 + kl;
+      while (*p == ' ' || *p == '\t') p++;
+      p[strcspn(p, " \t\r\n")] = 0;
+      snprintf(val, size, "%s", p);
+      found = 1;
+    }
+  if (f) fclose(f);
+  return found;
 }
 
 static int choose_profile(const char *options)
 {
   cups_option_t *opts = NULL;
   int n = cupsParseOptions(options, 0, &opts), hawk = 0;
-  const char *v = cupsGetOption("Profile", n, opts);
-  if (v) {
-    hawk = profile_is_hawk(v);
-  } else if (getenv("PPD")) {                              /* the queue's default */
-    FILE *f = fopen(getenv("PPD"), "r");
-    char line[256];
-    while (f && fgets(line, sizeof line, f))
-      if (!strncmp(line, "*DefaultProfile:", 16)) {
-        char *p = line + 16;
-        while (*p == ' ' || *p == '\t') p++;
-        p[strcspn(p, " \t\r\n")] = 0;
-        hawk = profile_is_hawk(p);
-        break;
-      }
-    if (f) fclose(f);
-  }
+  const char *v;
+  char def[256];
+  if ((v = cupsGetOption("Profile", n, opts)))
+    hawk = value_is_hawk("Profile", v);
+  else if ((v = cupsGetOption("MediaType", n, opts)))
+    hawk = value_is_hawk("MediaType", v);
+  else if (ppd_default("Profile", def, sizeof def))        /* a queue set up by 0.1 */
+    hawk = value_is_hawk("Profile", def);
+  else if (ppd_default("MediaType", def, sizeof def))      /* the queue's default */
+    hawk = value_is_hawk("MediaType", def);
   cupsFreeOptions(n, opts);
   return hawk;
 }

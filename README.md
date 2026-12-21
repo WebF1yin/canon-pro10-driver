@@ -5,16 +5,16 @@ at full quality: all ten inks, Canon media, borderless, up to 13×19″.
 
 **To print, see [driver/](driver/README.md)**: a CUPS driver (filter + PPD +
 `install.sh`) that prints 4×6 and Letter in Canon's Pro Platinum mode with
-Canon's ink separation, and offers two colour profiles: Canon and Hawk's Tune
-(lighter, for budget papers).
+Canon's ink separation, borderless 4×6 included. Two paper choices: Pro Platinum
+(Canon's colours) and budget glossy, "Hawk's Tune" (lighter, less ink).
 
 The rest of this repository is the research behind it: protocol notes, captures
 of Canon's Windows driver, the Python reference pipeline (`tools/pro10re`) and
 the colour work (`replays/LOG.md`). The long-term home for the driver is
 [Gutenprint](https://gimp-print.sourceforge.io/).
 
-**Status:** driver 0.1 prints from any program through CUPS. Next: more paper
-sizes and media modes, borderless. See [docs/PLAN.md](docs/PLAN.md).
+**Status:** the driver prints from any program through CUPS, bordered and
+borderless 4×6. Next: more paper sizes and media modes (from the batch 02 captures). See [docs/PLAN.md](docs/PLAN.md).
 
 The PRO-10 already prints from Linux via driverless IPP (AirPrint), but only at
 600 dpi sRGB with a few media types. This project aims at the quality of

@@ -4,28 +4,31 @@
 # (rastertopro10) and installs it with its PPD. Optionally adds a print queue.
 #
 #   sudo ./install.sh                       install the driver only
-#   sudo ./install.sh --queue PRO-10 [--uri URI] [--profile HawksTune]
-#                                           ... and add a queue (URI found if left out)
+#   sudo ./install.sh --queue PRO-10 [--uri URI] [--media HawksTune]
+#                                           ... and add a queue (URI found if left out),
+#                                           default paper PhotoProPlat or HawksTune
 #   ./install.sh --find                     list PRO-10 printers CUPS can see
 #
 # Needs a C compiler and the CUPS development headers.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-queue= uri= profile=Canon find=
+queue= uri= media=PhotoProPlat find=
 
-usage() { sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case $1 in
     --queue) queue=${2:?--queue needs a name}; shift 2 ;;
     --uri) uri=${2:?--uri needs a device URI}; shift 2 ;;
-    --profile) profile=${2:?--profile needs Canon or HawksTune}; shift 2 ;;
+    --media) media=${2:?--media needs PhotoProPlat or HawksTune}; shift 2 ;;
+    --profile) case ${2:?--profile needs Canon or HawksTune} in        # older name
+                 Canon) media=PhotoProPlat ;; *) media=$2 ;; esac; shift 2 ;;
     --find) find=1; shift ;;
     -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage 1 ;;
   esac
 done
-case $profile in Canon|HawksTune) ;; *) echo "--profile must be Canon or HawksTune" >&2; exit 1 ;; esac
+case $media in PhotoProPlat|HawksTune) ;; *) echo "--media must be PhotoProPlat or HawksTune" >&2; exit 1 ;; esac
 
 find_printers() {
   # Network (dnssd, ipp) and USB devices whose name says PRO-10.
@@ -80,9 +83,9 @@ if [ -n "$queue" ]; then
     uri=$(find_printers | grep -m1 '^dnssd' || find_printers | head -n1)
     [ -n "$uri" ] || { echo "No PRO-10 found: give --uri ipp://PRINTER-IP:631/ipp/printer" >&2; exit 1; }
   fi
-  lpadmin -p "$queue" -E -v "$uri" -P "$ppddir/canon-pro10.ppd" -o "Profile=$profile" \
+  lpadmin -p "$queue" -E -v "$uri" -P "$ppddir/canon-pro10.ppd" -o "MediaType=$media" \
     -D "Canon PIXMA PRO-10 (open driver)"
-  echo "Added queue $queue -> $uri (colour profile $profile)"
+  echo "Added queue $queue -> $uri (default paper $media)"
   cat <<EOF
 
 Done. Print to "$queue" from any program, or: lp -d $queue photo.jpg
