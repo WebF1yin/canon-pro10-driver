@@ -77,6 +77,14 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
   up to 329 mm (12.95 in) wide; wider paper goes in the manual feed slot. Some
   programs show a custom size as "5x5.Borderless": that's CUPS's name for it,
   and it still prints with margins.
+
+  Enter a custom size in the program's print dialog when you print (Qt and KDE
+  programs: paper size "Custom", then width and height; GTK and GNOME programs:
+  "Manage Custom Sizes"). KDE's printer settings window lists "Custom" among the
+  printer's default sizes but has no boxes for the width and height, so choosing it
+  there changes nothing. To make a custom size the printer's default, use the CUPS
+  page instead: http://localhost:631/printers/, the printer, *Administration* > *Set
+  Default Options*, Media Size "Custom", which shows the width and height boxes.
 - **Media Type** (the paper): Canon's papers, in the order of Canon's menu, each
   sent the way Canon's driver 1.06 sends it (resolution, inks, Chroma Optimizer,
   paper source, quality) with Canon's ink amounts for that paper, plus Hawk's Tune.
@@ -130,12 +138,23 @@ To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue to
   grayscale job. On plain paper it uses Canon's own gray ink mix (measured from
   Canon's grayscale ramps); on the other papers it uses each paper's neutral grays
   from its colour table\*.
+- **Resolution**: how finely the page is drawn before the driver turns it into
+  ink dots: 300, 600 (the default) or 1200 dpi (`-o Resolution=1200dpi`). The
+  printer prints 1200 dots per inch on Pro Platinum, Pro Platinum N, Crystal Grade,
+  Hawk's Tune, both Other Glossy papers, and Plus Glossy II at High. It prints 600
+  dots per inch, with bigger dot sizes, on the other papers; there, 1200 dpi is
+  averaged down to 600 and only adds time. The job sent to the printer is the same
+  size at any setting; only the computer's work grows: a 4 x 6 photo takes about 3 s
+  at 300, 5 s at 600 and 8 s at 1200 dpi, and a Letter page about three times that.
+  Fine detail (small text, thin lines, very sharp photos) gains from 600 and 1200;
+  smooth photos look the same at 300.
 
 Pick the paper in the print dialog, or set the queue's default once:
 `lpadmin -p PRO-10 -o MediaType=HawksTune`. From the command line:
 `lp -d PRO-10 -o media=4x6 -o MediaType=HawksTune photo.jpg`, or
 `-o PageSize=4x6.Borderless` for borderless, `-o print-quality=5` for High,
-`-o print-color-mode=monochrome` for grayscale,
+`-o print-color-mode=monochrome` for grayscale, `-o Resolution=1200dpi` for the
+finest detail,
 `-o MediaType=Canvas -o PageSize=Letter.Art30` for canvas.
 
 Driver 0.1 had a separate Colour Profile option (`Profile=Canon` or
@@ -225,13 +244,12 @@ themselves, so they haven't been compared with Canon's output:
   the Pro Platinum mode (Canon's colours and Hawk's Tune) has been on paper.
 - Only 4 x 6 and Letter have been printed so far; the other sizes send exactly
   Canon's page setup (`tests/test_sizes.py`) but haven't been on paper yet.
-- Images print at 300 dpi (each pixel becomes 4 x 4 printer dots).
 - Tested over the network (IPP). USB should work, since the printer reads the
   same job format, but hasn't been tried.
 
 ## How it works
 
-`rastertopro10` reads CUPS raster (8-bit RGB, 300 dpi). Each pixel goes through
+`rastertopro10` reads CUPS raster (8-bit RGB, 300, 600 or 1200 dpi). Each pixel goes through
 the chosen profile, then Canon's RGB-to-ink table for the paper, to the
 amount of each ink. A blue-noise threshold turns the amounts into dots. The dots
 are packed (one, two or four bits per dot, by mode), compressed, and framed as

@@ -37,12 +37,12 @@ def page_header(img: np.ndarray, page_pt: tuple[int, int], dpi: int = 300,
     return bytes(hdr)
 
 
-def raster(pages: list[tuple]) -> bytes:
+def raster(pages: list[tuple], dpi: int = 300) -> bytes:
     """pages: (H x W x 3 uint8 image, (width, height) in points[, bbox[, size name]])
-    -> a raster stream."""
+    -> a raster stream, every page at dpi."""
     out = bytearray(b"RaS3")
     for img, pt, *more in pages:
-        out += page_header(img, pt, bbox=more[0] if more else None,
+        out += page_header(img, pt, dpi=dpi, bbox=more[0] if more else None,
                            name=more[1] if len(more) > 1 else "")
         out += np.ascontiguousarray(img, np.uint8).tobytes()
     return bytes(out)

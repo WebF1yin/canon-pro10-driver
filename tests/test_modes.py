@@ -207,6 +207,67 @@ def test_custom_size_in_ppd():
     assert "*ParamCustomPageSize Height: 2 points 360 1916" in ppd
 
 
+# --- resolution: 300, 600 or 1200 dpi in -------------------------------------------
+
+L_BBOX = (9.6, 14.2, 242.4, 351.6)    # L (3.5 x 5 in)'s printable area: 40, 35 px in at 300 dpi
+SAMPLE = np.random.default_rng(10).integers(0, 256, (90, 120, 3), dtype=np.uint8)   # at 300 dpi
+
+
+def run_dpi(filt, img, media: str, dpi: int, options: str = "", borderless: bool = False):  # noqa: F811
+    """img at dpi in the corner of an L page's printable area (or the page's, borderless)."""
+    env = {k: v for k, v in os.environ.items() if k != "PPD"}
+    env["PRO10_SETTIME"] = "20261221000000"
+    page = (img, (252, 360), (0, 0, 252, 360), "3.5x5.Borderless") if borderless else \
+        (img, (252, 360), L_BBOX, "3.5x5")
+    return subprocess.run([str(filt), "1", "u", "t", "1", f"MediaType={media} {options}"], env=env,
+                          capture_output=True, input=cupsraster.raster([page], dpi=dpi))
+
+
+def job(filt, img, media: str, dpi: int, options: str = "", borderless: bool = False) -> bytes:  # noqa: F811
+    p = run_dpi(filt, img, media, dpi, options, borderless)
+    assert p.returncode == 0, p.stderr
+    return p.stdout
+
+
+def grow(img, f: int):
+    return np.repeat(np.repeat(img, f, 0), f, 1)
+
+
+@pytest.mark.parametrize("borderless", [False, True])
+@pytest.mark.parametrize("media, options", [("PhotoProPlat", ""), ("PhotoProLuster", ""), ("Plain", ""),
+                                            ("Plain", "cupsPrintQuality=Draft"),
+                                            ("PhotoPlusGloss2", "cupsPrintQuality=High")])
+@pytest.mark.parametrize("dpi", [600, 1200])
+def test_repeated_pixels_print_the_300_dpi_job(filt, dpi, media, options, borderless):  # noqa: F811
+    """A 600 or 1200 dpi raster that repeats each 300 dpi pixel 2 x 2 or 4 x 4 prints the
+    300 dpi job byte for byte (1200 dpi on a 600 dpi paper: after its 2 x 2 average)."""
+    want = job(filt, SAMPLE, media, 300, options, borderless)
+    assert job(filt, grow(SAMPLE, dpi // 300), media, dpi, options, borderless) == want
+
+
+def test_1200_dpi_on_a_600_dpi_paper_is_averaged(filt):  # noqa: F811
+    """Detail finer than the paper's dots is averaged into them; on a 1200 dpi paper
+    every pixel counts."""
+    base = np.random.default_rng(11).integers(1, 255, (180, 240, 3), dtype=np.uint8)   # 600 dpi
+    checker = np.tile(np.array([[1, -1], [-1, 1]], np.int16)[:, :, None], (180, 240, 1))
+    fine = (grow(base, 2).astype(np.int16) + checker).astype(np.uint8)              # averages to base
+    assert job(filt, fine, "PhotoProLuster", 1200) == job(filt, base, "PhotoProLuster", 600)
+    assert job(filt, fine, "PhotoProPlat", 1200) != job(filt, base, "PhotoProPlat", 600)
+
+
+@pytest.mark.parametrize("dpi", [150, 360, 720, 2400])
+def test_other_resolutions_fail(filt, dpi):  # noqa: F811
+    p = run_dpi(filt, SAMPLE, "PhotoProPlat", dpi)
+    assert p.returncode != 0 and b"300, 600 or 1200 dpi" in p.stderr
+
+
+def test_ppd_resolutions():
+    ppd = PPD.read_text(encoding="latin-1")
+    got = re.findall(r"^\*Resolution (\w+)/[^:]*: \"<</HWResolution\[(\d+) (\d+)\]>>setpagedevice\"", ppd, re.M)
+    assert got == [("300dpi", "300", "300"), ("600dpi", "600", "600"), ("1200dpi", "1200", "1200")]
+    assert "*DefaultResolution: 600dpi" in ppd
+
+
 # --- the PPD, the filter and install.sh agree ----------------------------------------
 
 def ppd_media_types() -> list[str]:

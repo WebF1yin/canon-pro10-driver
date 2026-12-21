@@ -160,6 +160,10 @@ ink)" (Pro Platinum mode, lighter, less ink).
     within 1-2 levels of Canon's). On plain paper, Canon's own gray ink mix (composite C
     M Y K c m R H) from its grayscale ramp (`data/canon_plain_gray_ramp.npz`). On the
     other papers, **extrapolated**: the paper's colour table at R = G = B.
+  - **Resolution** (the raster CUPS renders): 300, 600 (default) or 1200 dpi. The dots
+    sent are the paper's (1200 or 600 dpi) at any setting; 1200 dpi on a 600 dpi paper is
+    averaged 2 x 2. A raster that repeats each 300 dpi pixel prints the 300 dpi job byte
+    for byte (`tests/test_modes.py`).
 - **Needs:** Black and White Photo Print (grey inks only), the Custom quality slider.
 
 ## Maintenance
