@@ -25,9 +25,15 @@ def test_4x6_setup_is_the_drivers():
 
 
 def test_letter_setup_is_the_drivers():
-    a = size_entry.page_setup(size_entry.setup(CAP / "color_ramps__proplat__std__png-letter-hdr.prn"))
-    assert (a["paper_w"], a["paper_h"], a["size_code"], a["media_code"], a["byte7"]) == (5100, 6600, 0x0d, 0x43, 7)
+    """Pro Platinum on Letter (batch 02): media byte 0x33 as on 4x6, and the 4x6 table."""
+    f = ROOT / "captures/2026-12-21/sizes__proplat__std__letter.prn"
+    a = size_entry.page_setup(size_entry.setup(f))
+    assert (a["paper_w"], a["paper_h"], a["size_code"], a["media_code"], a["byte7"]) == (5100, 6600, 0x0d, 0x33, 7)
     assert (a["left"], a["right"], a["top"], a["bottom"]) == (151, 149, 70, 118)
+    assert size_entry.differences(size_entry.setup(f), size_entry.setup(size_entry.REFERENCE)) == []
+    chans, amount, _ = size_entry.patches(f)
+    fit = size_entry.match_table(chans, amount)
+    assert fit["4x6"][1] < fit["media43"][1] and sum(fit["4x6"]) < 0.05, fit
 
 
 def test_only_the_new_commands_differ():
@@ -43,7 +49,7 @@ def test_table_match_picks_its_own_table():
         levels, chans, table, _ = color.load_lut(path)
         fit = size_entry.match_table(chans, color.tetra(rgb, levels, table))
         assert fit[name] == (0.0, 0.0)
-        other = fit["letter" if name == "4x6" else "4x6"]
+        other = fit["media43" if name == "4x6" else "4x6"]
         assert other[1] > 0.03
 
 

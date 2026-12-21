@@ -25,8 +25,8 @@ CAP = ROOT / "captures/2026-12-20"
 SIZES = {   # template, its BJL time, page (pt), offset (dots), plane shape, table
     "4x6": (CAP / "primaries__proplat__std__a.prn", "20261220144710", (288, 432),
             (140, 160), (6824, 4480), ROOT / "data/canon_proplat_std_4x6.npz"),
-    "Letter": (CAP / "color_ramps__proplat__std__png-letter-hdr.prn", "20261220142952", (612, 792),
-               (140, 302), (12824, 9600), ROOT / "data/canon_proplat_std_cube9.npz"),
+    "Letter": (ROOT / "captures/2026-12-21/sizes__proplat__std__letter.prn", "20261221091403",
+               (612, 792), (140, 302), (12824, 9600), ROOT / "data/canon_proplat_std_4x6.npz"),
 }
 JOB_END = b"\x1b@<?xml"
 

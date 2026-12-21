@@ -2,9 +2,9 @@
 
 Writes driver/src/pro10-tables.h and data/hawks_tune_grid33.npz:
 
-- Canon's Pro Platinum RGB -> ink tables (9^3 x 10 inks), one per ESC (P media
-  code: 4x6 (0x33, data/canon_proplat_std_4x6.npz) and Letter (0x43, measured,
-  data/canon_proplat_std_cube9.npz), with the recipe for exact black.
+- Canon's Pro Platinum RGB -> ink table (9^3 x 10 inks), measured on 4x6
+  (data/canon_proplat_std_4x6.npz), with the recipe for exact black. Pro Platinum
+  Letter sends the same ESC (P media code (0x33) and the same table (batch 02).
 - Hawk's Tune as a 33^3 sRGB -> sRGB grid: lift() then colour_correct(), which are
   too slow per pixel. Values in 1/256 sRGB steps (exact in float32). The filter
   looks the grid up first, then Canon's table: color.separate(grid=load_grid())
@@ -71,14 +71,12 @@ def main() -> int:
     np.savez_compressed(color.HAWKS_TUNE_GRID, levels=lv, q=q)
 
     tabs = {}
-    for name, path in (("4x6", ROOT / "data/canon_proplat_std_4x6.npz"),
-                       ("letter", ROOT / "data/canon_proplat_std_cube9.npz")):
+    for name, path in (("4x6", ROOT / "data/canon_proplat_std_4x6.npz"),):
         levels, chans, amount, black = color.load_lut(path)
         assert chans == "CMYcmRkHPQ", chans
         if black is None:                       # measured on that size: the corner is it
             black = amount[0, 0, 0]
         tabs[name] = (levels, amount, black)
-    assert np.array_equal(tabs["4x6"][0], tabs["letter"][0])
     noise = color.noise_tile().astype(np.float64)
     ranks = np.round(noise * 16384 - 0.5).astype(np.int64)
     assert np.array_equal(((ranks + 0.5) / 16384).astype(np.float32), color.noise_tile())

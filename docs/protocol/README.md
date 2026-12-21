@@ -169,7 +169,8 @@ pure black uses level 2.
 
 **Canon's full colour table [P]** (`rgb_cube9` capture: 729 patches, R, G, B each
 in 0, 32 … 224, 255; measured by `tools/canon_lut.py`, stored as mean dot level per
-channel in `data/canon_proplat_std_cube9.npz`):
+channel in `data/canon_proplat_std_cube9.npz`; printed on Letter with media byte `0x43`,
+see the Chroma Optimizer point below):
 
 - **Smooth enough for a 9-level cube.** Tetrahedral interpolation of it predicts
   Canon's own 4x6 gray ramp and colour ramps (steps between the nodes) within 0.7%
@@ -181,10 +182,14 @@ channel in `data/canon_proplat_std_cube9.npz`):
 - **Level 2 means "more than 100%".** A channel reaches level 2 only once every
   pixel holds a level-1 dot (mean level > 1.0), except M, which starts some level-2
   dots from about 0.7.
-- **Chroma Optimizer depends on paper size, not only colour.** Letter jobs carry
-  `ESC (P` media byte `0x43` and get a different P/Q table from 4x6 (`0x33`): gray 128
-  gets P 19, Q 25 on Letter, but P 32, Q 19 on 4x6. The colour inks are the same on
-  both. P + Q stays near 50% through the midtones. P/Q are per pixel (flat inside a
+- **Chroma Optimizer follows the paper setting, not the size.** The cube above comes
+  from the first exploratory Letter jobs, which carry `ESC (P` media byte `0x43`, and
+  their P/Q table differs from Pro Platinum's: gray 128 gets P 19, Q 25 there, but
+  P 32, Q 19 on Pro Platinum. The colour inks are the same. Pro Platinum sends `0x33`
+  on Letter as on 4x6 and uses the 4x6 P/Q table (batch 02 media check,
+  `captures/2026-12-21/sizes__proplat__std__letter.prn`), so `0x43` was some other
+  paper setting; batch 02 part D should name it. Plus Glossy II likewise uses one
+  table on every size (part A, first run). P + Q stays near 50% through the midtones. P/Q are per pixel (flat inside a
   patch, nothing in the white gaps).
 - **Halftone: not a tiled matrix.** In a flat area, dot positions repeat only weakly
   at 128 dots (10% agreement against 4% by chance), so this is most likely error

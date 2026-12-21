@@ -9,8 +9,10 @@ borderless capture of the same size (..._<size>-bl.prn). It prints:
     edge), the ESC (P size and media bytes, ESC (p byte 7;
   - every page-setup command that differs from what rastertopro10 sends (another
     tray, resolution or ink format would need driver work first);
-  - which of the driver's two Pro Platinum tables (4x6 or Letter) matches the ink
-    Canon put on the chart's 33 patches. They differ in the Chroma Optimizer (P, Q);
+  - which Canon table matches the ink on the chart's 33 patches: the driver's Pro
+    Platinum table (measured on 4x6), or the one from the first exploratory Letter
+    jobs, whose ESC (P media byte 0x43 came from another paper setting. They differ
+    in the Chroma Optimizer (P, Q). Plus Glossy II jobs are matched to its 4x6 table;
   - the line for SIZES in driver/src/rastertopro10.c and the lines for the PPD.
 
 Usage:  uv run tools/size_entry.py BORDERED.prn [BORDERLESS.prn]
@@ -31,8 +33,8 @@ from pro10re import color, stream  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "captures/2026-12-20/primaries__proplat__std__a.prn"   # what the driver sends
 GLOSSY2_TABLES = {"glossy2_4x6": ROOT / "data/canon_glossy2_std_4x6.npz"}  # ESC (c 1d: no C table yet
-TABLES = {"4x6": ROOT / "data/canon_proplat_std_4x6.npz",
-          "letter": ROOT / "data/canon_proplat_std_cube9.npz"}
+TABLES = {"4x6": ROOT / "data/canon_proplat_std_4x6.npz",          # Pro Platinum, every size so far
+          "media43": ROOT / "data/canon_proplat_std_cube9.npz"}     # the 0x43 jobs: paper unknown
 
 # PPD names (Adobe / CUPS, so CUPS maps them to PWG names) for the PRO-10's sizes.
 KNOWN = [  # keyword, text, width mm, height mm
@@ -222,13 +224,15 @@ def main() -> int:
     best = min(fit, key=lambda k: sum(fit[k]))
     if sum(fit[best]) > 0.15:
         print("  neither table fits well: this size needs its own table (rgb_cube9 on this size)")
+    elif not glossy2 and best != "4x6":
+        print(f"  closest to the {best} table, not the driver's: check the media type of this job")
 
     if glossy2:
         print("  (Plus Glossy II: the driver has no writer or table for it yet; the line below is for reference)")
     print("\n/* driver/src/rastertopro10.c, SIZES */")
     print(f'  {{"{kw}", {w_pt}, {h_pt}, {a["paper_w"]}, {a["paper_h"]}, 0x{a["size_code"]:02x}, '
           f'0x{a["media_code"]:02x}, 0x{a["byte7"]:02x}, {a["left"]}, {a["right"]}, {a["top"]}, '
-          f'{a["bottom"]}, {bl[0]}, {bl[1]}, {bl[2]}, {bl[3]},\n   pro10_lut_{best}, pro10_black_{best}}},')
+          f'{a["bottom"]}, {bl[0]}, {bl[1]}, {bl[2]}, {bl[3]},\n   pro10_lut_4x6, pro10_black_4x6}},')
     area = f'"{pt(a["left"])} {pt(a["bottom"])} {pt(a["paper_w"] - a["right"])} {pt(a["paper_h"] - a["top"])}"'
     print("\n*% driver/ppd/canon-pro10.ppd")
     for key in ("PageSize", "PageRegion"):

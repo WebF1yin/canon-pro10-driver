@@ -72,8 +72,8 @@ typedef struct {
 static const pro10_size_t SIZES[] = {
   {"4x6", 288, 432, 2400, 3600, 0x34, 0x33, 0x00, 80, 80, 70, 118, 66, 67, 47, 119,
    pro10_lut_4x6, pro10_black_4x6},
-  {"Letter", 612, 792, 5100, 6600, 0x0d, 0x43, 0x07, 151, 149, 70, 118, 0, 0, 0, 0,
-   pro10_lut_letter, pro10_black_letter},
+  {"Letter", 612, 792, 5100, 6600, 0x0d, 0x33, 0x07, 151, 149, 70, 118, 0, 0, 0, 0,
+   pro10_lut_4x6, pro10_black_4x6},
 };
 
 /* Where the printer puts ink, in 1/600 in from the paper's top left corner. */
