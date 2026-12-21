@@ -25,8 +25,10 @@
   T  P with the "budget" profile: the image lifted 3/4 stop (color.exposure)
      before Canon's table, so less ink.
   U  Exposure ladder: 13 patches in four columns lifted 0, 1/2, 3/4, 1 stop.
+  T2 P with Hawk's Tune, the fitted curve (color.lift, a from tools/tone_fit.py).
+  V  Tone ladder: T's +3/4, then the fitted curve at 80%, 100%, 120% strength.
 
-Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J] [N] [O] [P] [S] [T] [U]   (default: D E) -> replays/*.prn
+Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J] [N] [O] [P] [S] [T] [U] [T2] [V]   (default: D E) -> replays/*.prn
 Deterministic: the same inputs give the same bytes (sha256 in replays/LOG.md).
 """
 
@@ -216,9 +218,9 @@ def seam_planes(name: str, label: str) -> tuple[bytes, dict[str, np.ndarray]]:
 
 
 def colour_planes(img: np.ndarray, label: str, label_y: float = 5.35,
-                  ev: float = 0.0) -> dict[str, np.ndarray]:
+                  ev: float = 0.0, lift_a: float = 0.0) -> dict[str, np.ndarray]:
     shape = (dev(0, 5.6)[1], WIDTH_PX)
-    planes = color.render(img, SCALE, OFFSET, shape, ev=ev)
+    planes = color.render(img, SCALE, OFFSET, shape, ev=ev, lift_a=lift_a)
     _label(planes, shape, label, label_y)
     return planes
 
@@ -226,20 +228,31 @@ def colour_planes(img: np.ndarray, label: str, label_y: float = 5.35,
 LADDER_EV = [(0.0, "Canon"), (0.5, "+1/2"), (0.75, "+3/4"), (1.0, "+1")]
 
 
-def ladder_planes() -> dict[str, np.ndarray]:
-    """make_exposure_ladder with column i lifted LADDER_EV[i] stops, headed in k."""
+def ladder_planes(columns=None, title: str = "U  exposure ladder: Canon table, lifted (stops) per column"
+                  ) -> dict[str, np.ndarray]:
+    """make_exposure_ladder with column i passed through columns[i] = (head, rgb -> rgb),
+    headed in k. Default: U, the LADDER_EV exposure lifts."""
+    if columns is None:
+        columns = [(text, lambda v, ev=ev: color.exposure(v, ev)) for ev, text in LADDER_EV]
     img = np.asarray(make_testimages.make_exposure_ladder()).astype(np.float32)
     cols = runs((img != 255).any(2).any(0), 5)
-    assert len(cols) == len(LADDER_EV), cols
-    for (a, b), (ev, _) in zip(cols, LADDER_EV):
-        img[:, a:b] = color.exposure(img[:, a:b], ev)
-    planes = colour_planes(img, "U  exposure ladder: Canon table, lifted (stops) per column", 5.42)
+    assert len(cols) == len(columns), cols
+    for (a, b), (_, fn) in zip(cols, columns):
+        img[:, a:b] = fn(img[:, a:b])
+    planes = colour_planes(img, title, 5.42)
     ppi = make_testimages.PPI
-    heads = [((a + b) / 2 / ppi - 0.03 * len(text), 0.3, text, 120) for (a, b), (_, text) in zip(cols, LADDER_EV)]
+    heads = [((a + b) / 2 / ppi - 0.03 * len(text), 0.3, text, 120) for (a, b), (text, _) in zip(cols, columns)]
     k = planes["k"].copy()
     k[text_mask(k.shape, heads)] = 1
     planes["k"] = k
     return planes
+
+
+# V: Hawk's Tune's fitted curve and neighbours 20% weaker/stronger, beside T's +3/4.
+V_COLUMNS = [("+3/4", lambda v: color.exposure(v, 0.75)),
+             ("fit -20%", lambda v: color.lift(v, 0.8 * color.HAWKS_TUNE_LIFT_A)),
+             ("fit", lambda v: color.lift(v, color.HAWKS_TUNE_LIFT_A)),
+             ("fit +20%", lambda v: color.lift(v, 1.2 * color.HAWKS_TUNE_LIFT_A))]
 
 
 def main(argv: list[str]) -> int:
@@ -287,9 +300,19 @@ def main(argv: list[str]) -> int:
         elif t == "T":
             planes = colour_planes(np.asarray(make_testimages.make_colorchecker()),
                                    "T  ColorChecker, budget profile: Canon table, +3/4 stop",
-                                   ev=color.PROFILES["budget"])
+                                   ev=0.75)
             path, data = OUT / "T_colorchecker_budget.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
             check("T", data, planes)
+        elif t == "T2":
+            planes = colour_planes(np.asarray(make_testimages.make_colorchecker()),
+                                   f"T2  ColorChecker, Hawk's Tune: fitted curve a={color.HAWKS_TUNE_LIFT_A}",
+                                   **color.PROFILES["hawks_tune"])
+            path, data = OUT / "T2_colorchecker_hawks_tune.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("T2", data, planes)
+        elif t == "V":
+            planes = ladder_planes(V_COLUMNS, "V  tone ladder: +3/4 exposure, then the fitted curve -20%, as fitted, +20%")
+            path, data = OUT / "V_tone_ladder_fit.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("V", data, planes)
         elif t == "U":
             planes = ladder_planes()
             path, data = OUT / "U_exposure_ladder.prn", writer.build_job(PRIMARIES.read_bytes(), planes)

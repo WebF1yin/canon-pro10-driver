@@ -283,9 +283,43 @@ simultaneous contrast).
   (linear-light gain up to linear 0.5 = sRGB 188, then a Reinhard shoulder to white:
   ColorChecker grays n8/n6.5/n5/n3.5 lifted 0.48/0.73/0.75/0.75 stop, against
   R24's measured shortfall of 0.43/0.86/0.91/0.76). 12% less colour ink on the chart.
+- Result: **printed (job 52), much closer** (photo `photos/2026-12-20_T.jpg`, points
+  `photos/points/2026-12-20_T.json`): mean dE00 5.9 against the card (P 16.2, R24 11.7),
+  mean dL* -3.0, near the method's floor (camera fit on the card itself: 4.7). The user:
+  "nearly identical", colours a tiny bit off, orange first (measured 5 L* dark, 4 deg too
+  red, a little dull). Light grays slightly too light (+2.5), dark gray too dark (-5.7).
 
 ## R27 — U: exposure ladder
 
 - `replays/U_exposure_ladder.prn`, 28650036 bytes, sha256 `ce27623891dca3f1…`.
 - 13 patches (7 grays, skin, sky, foliage, orange, red) in four columns lifted
   0, 1/2, 3/4, 1 stop; on-screen reference `testimages/out/exposure_ladder.png`.
+- Result: **printed (job 53)** (photo `photos/2026-12-20_U.jpg`, points
+  `photos/points/2026-12-20_U.json`). The user: +3/4 looks best for the grays. Against
+  the card in the same photo, grays mean |dL*| 6.7 / 2.5 / 2.6 / 4.5 and all patches mean
+  dE00 10.0 / 5.9 / 4.9 / 4.5 (Canon / +1/2 / +3/4 / +1). At +3/4 the light grays are
+  too light (+5 to +7) and the dark too dark, as in T: the lift should fall off with
+  lightness rather than be one exposure. Below L* about 22 this photo reads flat
+  (the card's own black reads 22: flare), so its deep shadows carry no weight.
+
+## Hawk's Tune: the fitted curve
+
+The user named the profile **Hawk's Tune** (to ship under that name). `tools/tone_fit.py`
+turns every gray in T and U into the lift its input needs (via the pooled printer
+response), and fits lift(L*) = a (100 - max(L*, 36)) stops per channel in linear
+light (`color.lift`): a = 0.0160. Needs 0.32 / 0.58 / 0.78 / 1.00 stop at n8 / n6.5 /
+n5 / n3.5, fit 0.31 / 0.55 / 0.78 / 1.02. Against T's +3/4: the same at mid gray,
+about 1/4 stop more in the shadows, 1/6 stop less in the light grays, more highlight
+separation (243 -> 248 instead of 251).
+
+## R28 — T2: ColorChecker, Hawk's Tune
+
+- `replays/T2_colorchecker_hawks_tune.prn`, 24049216 bytes, sha256 `88713d62f87b3c1c…`.
+- P's chart with the fitted curve. Compare with T and the card.
+
+## R29 — V: tone ladder around the fit
+
+- `replays/V_tone_ladder_fit.prn`, 28338795 bytes, sha256 `5e862ce5ba71d788…`.
+- The ladder's 13 patches in four columns: T's +3/4 exposure, then the fitted curve at
+  80%, 100% and 120% strength. Shows by eye which strength matches the card; its photo
+  adds near-target points to `tone_fit.py`.

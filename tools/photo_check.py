@@ -25,6 +25,9 @@ the card's patch 19 (L* 96).
 Usage: uv run tools/photo_check.py PHOTO.jpg CORNERS.json
 CORNERS.json: {"card": [[x,y]*4], "P": [[x,y]*4], "P_paper": [[x,y], ...], ...}
               (pixel coords; charts by patches 1, 6, 19, 24)
+A chart named "ladder..." is the 13 x 4 exposure ladder (testimages
+make_exposure_ladder): corners are the centres of patch 1 and patch 13 of the
+first column, then of the last column; patches are listed column by column.
 """
 
 from __future__ import annotations
@@ -84,16 +87,26 @@ def de2000(a, b):
     return np.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH))
 
 
+def grid(corners, nx: int, ny: int) -> np.ndarray:
+    """nx * ny centres, row by row, bilinear from the four corner centres
+    (first row first, last; last row first, last)."""
+    p1, p2, p3, p4 = (np.asarray(c, float) for c in corners)
+    out = []
+    for r in range(ny):
+        v = r / (ny - 1)
+        for c in range(nx):
+            u = c / (nx - 1)
+            out.append((1 - u) * (1 - v) * p1 + u * (1 - v) * p2 + (1 - u) * v * p3 + u * v * p4)
+    return np.array(out)
+
+
 def centres(corners) -> np.ndarray:
     """24 patch centres from the centres of patches 1, 6, 19, 24 (bilinear)."""
-    p1, p6, p19, p24 = (np.asarray(c, float) for c in corners)
-    out = []
-    for r in range(4):
-        v = r / 3
-        for c in range(6):
-            u = c / 5
-            out.append((1 - u) * (1 - v) * p1 + u * (1 - v) * p6 + (1 - u) * v * p19 + u * v * p24)
-    return np.array(out)
+    return grid(corners, 6, 4)
+
+
+def chart_centres(name: str, corners) -> np.ndarray:
+    return grid(corners, 13, 4) if name.startswith("ladder") else centres(corners)
 
 
 def sample(img: np.ndarray, pts: np.ndarray) -> np.ndarray:
@@ -104,14 +117,15 @@ def sample(img: np.ndarray, pts: np.ndarray) -> np.ndarray:
                      for x, y in pts])
 
 
-def main() -> int:
-    photo, corners = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
+def measure(photo: Path, corners: dict) -> tuple[dict, np.ndarray]:
+    """Lab of every chart (and of the card, key "card") through the camera model
+    fitted on the card; charts lighting-corrected when "<chart>_paper" is given
+    (their uncorrected values under "<chart> raw"). Also returns the card fit dE00."""
     img = np.asarray(Image.open(photo).convert("RGB"))
     target_xyz = srgb_to_lin(COLORCHECKER) @ M_SRGB.T
-    target_lab = xyz_to_lab(target_xyz)
     charts = {k: v for k, v in corners.items() if not k.endswith("_paper")}
-    raw = {k: sample(img, centres(v)) for k, v in charts.items()}
-    lin = {k: srgb_to_lin(v) for k, v in raw.items()}
+    at = {k: chart_centres(k, v) for k, v in charts.items()}
+    lin = {k: srgb_to_lin(sample(img, at[k])) for k in charts}
     for k in list(charts):
         paper = corners.get(k + "_paper")
         if not paper:
@@ -122,19 +136,42 @@ def main() -> int:
         def basis(q):
             return np.c_[np.ones(len(q)), q[:, 0], q[:, 1], q[:, 0] * q[:, 1]]
         coef, *_ = np.linalg.lstsq(basis(pp), pv, rcond=None)
-        here = basis(centres(charts[k])) @ coef
         Y = pv @ [0.2126, 0.7152, 0.0722]
         print(f"{k}: paper brightness varies {Y.min() / Y.max():.2f}x across the sheet;"
               f" paper / card white {Y.mean() / (lin['card'][18] @ [0.2126, 0.7152, 0.0722]):.2f}")
         lin[k + " raw"] = lin[k]
-        lin[k] = lin[k] / here * lin["card"][18]
-    X = np.c_[lin["card"], np.ones(24)]
-    M, *_ = np.linalg.lstsq(X, target_xyz, rcond=None)
-    lab = {k: xyz_to_lab(np.c_[v, np.ones(24)] @ M) for k, v in lin.items()}
-    fit = de2000(lab["card"], target_lab)
+        lin[k] = lin[k] / (basis(at[k]) @ coef) * lin["card"][18]
+    M, *_ = np.linalg.lstsq(np.c_[lin["card"], np.ones(24)], target_xyz, rcond=None)
+    lab = {k: xyz_to_lab(np.c_[v, np.ones(len(v))] @ M) for k, v in lin.items()}
+    return lab, de2000(lab["card"], xyz_to_lab(target_xyz))
+
+
+def report_ladder(k: str, lab: np.ndarray, card: np.ndarray) -> None:
+    from make_testimages import LADDER
+    heads = ["Canon", "+1/2", "+3/4", "+1"]
+    lab = lab.reshape(4, 13, 3)
+    print(f"\n{k}: dL* (dE00) against the card's same patch, per column")
+    print(f"  {'patch':14}" + "".join(f"{h:>12}" for h in heads))
+    idx = {tuple(c): j for j, c in enumerate(COLORCHECKER)}
+    for i, rgb in enumerate(LADDER):
+        j = idx.get(tuple(rgb))
+        if j is None:
+            print(f"  {'gray ' + str(rgb[0]):14}" + "".join(f"{lab[r, i, 0]:8.1f} L* " for r in range(4)))
+            continue
+        dE = de2000(lab[:, i], np.repeat(card[j:j + 1], 4, 0))
+        print(f"  {NAMES[j]:14}" + "".join(f"{lab[r, i, 0] - card[j, 0]:+7.1f} ({dE[r]:4.1f})" for r in range(4)))
+
+
+def main() -> int:
+    photo, corners = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
+    lab, fit = measure(photo, corners)
+    target_lab = xyz_to_lab(srgb_to_lin(COLORCHECKER) @ M_SRGB.T)
     print(f"camera fit on the card: mean dE00 {fit.mean():.2f}, max {fit.max():.2f} ({NAMES[fit.argmax()]})")
-    for k in lin:
-        if k == "card":
+    for k in lab:
+        if k == "card" or k.endswith(" raw") and k.startswith("ladder"):
+            continue
+        if k.startswith("ladder"):
+            report_ladder(k, lab[k], lab["card"])
             continue
         d_card, d_tgt = de2000(lab[k], lab["card"]), de2000(lab[k], target_lab)
         dL = (lab[k] - lab["card"])[:, 0]
