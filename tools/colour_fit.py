@@ -146,8 +146,12 @@ def fit(verbose=True):
 
 def main() -> int:
     table = fit()
+    # Deeper blues: chosen by eye on W2 (job 57, bottom chart) over the plain fit.
+    table = {k: v.tolist() if isinstance(v, np.ndarray) else v
+             for k, v in color.blue_boost(table).items()}
     table["about"] = ("Hawk's Tune colour correction for color.colour_correct, from "
-                      "tools/colour_fit.py on charts " + ", ".join(c[0] for c in CHARTS))
+                      "tools/colour_fit.py on charts " + ", ".join(c[0] for c in CHARTS)
+                      + ", then color.blue_boost() (deeper blues, W2)")
     OUT.write_text(json.dumps(table, indent=1) + "\n")
     print(f"\nwrote {OUT.relative_to(ROOT)}")
     return 0
