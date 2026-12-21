@@ -229,4 +229,17 @@ patch by the fitted paper brightness at its position (`<chart>_paper` points).
   (sha256 `ad6b0f353d4ae54a…`, job 49: 600 dpi, 4-bit, 10 channels), both on the same 4x6 paper.
 - Question: does the paper behave like Pro Platinum? If the Glossy II job matches the
   card and the Pro Platinum one is dark, the paper takes ink like Glossy II.
-- Result: (pending photo)
+- Paper (user, 2026-12-20): Canon's own budget 4x6 glossy, not Pro Platinum.
+- Result: **both printed** (photo `photos/2026-12-20_R22-R23.jpg`; the sheet with the
+  more orange red is taken to be Glossy II, which uses more R ink). Lighting-corrected
+  against the card: gray 191/128/64 at dL* -5/-6/+2 (Glossy II?) and -9/-10/-2
+  (Pro Platinum?). The Glossy II setting is only about 4 L* lighter. Decoded, Canon's
+  Glossy II grays use about as much ink as Pro Platinum, if a 4-bit level counts drops.
+
+**Measured from the N photo (same method):** Canon's half and ours agree within about
+1 L* at every step of the gray ramp. But the same Canon gray-128 recipe reads L* 37 in
+the N photo and L* 44-48 in this one, so phone photos carry roughly ±5-10 L* of
+absolute error between shots (local tone mapping). Comparisons inside one photo
+hold; absolute comparisons with the card are approximate, and patches on white paper
+read darker than patches on the card's black frame (for the eye as well:
+simultaneous contrast).
