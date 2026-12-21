@@ -38,7 +38,8 @@ NOISE = ROOT / "data/bluenoise128.npy"
 # full strength: the user's pick on W).
 LIFT_L_FLOOR = 36.0   # ColorChecker neutral 3.5: the darkest gray the photos measure
 HAWKS_TUNE_COLOUR = ROOT / "data/hawks_tune_colour.json"
-GAMUT = ROOT / "data/srgb_gamut_chroma.npz"   # smoothed max_chroma table (gamut_chroma)
+GAMUT = ROOT / "data/srgb_gamut_chroma.npz"
+HAWKS_TUNE_GRID = ROOT / "data/hawks_tune_grid33.npz"   # baked for the C filter   # smoothed max_chroma table (gamut_chroma)
 HAWKS_TUNE = {"lift_a": 0.02051, "lift_b": 0.0001031,     # tone_fit on photos T, U, V-T2, W
               "colour": HAWKS_TUNE_COLOUR, "colour_strength": 1.0}
 # Profiles: keyword args for render(). Shipped names (user's choice, 2026-12-20):
@@ -367,21 +368,31 @@ def dither(amount: np.ndarray, ch: str, max_level: int = 2) -> np.ndarray:
     return out
 
 
+def load_grid(path: Path = HAWKS_TUNE_GRID):
+    """A baked profile (tools/bake_driver_tables.py): (levels, (n, n, n, 3) sRGB) float32."""
+    d = np.load(path)
+    return d["levels"].astype(np.float32), (d["q"].astype(np.float32) / 256).astype(np.float32)
+
+
 def separate(img: np.ndarray, lut=None, ev: float = 0.0,
              lift_a: float = 0.0, lift_b: float = 0.0, colour=None,
-             colour_strength: float = 1.0) -> dict[str, np.ndarray]:
+             colour_strength: float = 1.0, grid=None) -> dict[str, np.ndarray]:
     """RGB image (H, W, 3) 0-255 -> {channel: amount (H, W) float32}.
     ev: exposure() lift (tests T, U); lift_a, lift_b: lift() curve (Hawk's Tune);
-    colour: colour_correct() table (or its path) applied after the curve."""
+    colour: colour_correct() table (or its path) applied after the curve;
+    grid: a baked profile (load_grid) in place of all three, as the C filter does it."""
     levels, chans, table, black = lut or load_lut()
     flat = img.reshape(-1, 3)
     uniq, inv = np.unique(flat, axis=0, return_inverse=True)
-    rgb = exposure(uniq, ev)
-    if lift_a:
-        rgb = lift(rgb, lift_a, lift_b)
-    if colour is not None:
-        rgb = colour_correct(rgb, colour if isinstance(colour, dict) else load_colour(colour),
-                             colour_strength)
+    if grid is not None:
+        rgb = tetra(uniq, *grid)
+    else:
+        rgb = exposure(uniq, ev)
+        if lift_a:
+            rgb = lift(rgb, lift_a, lift_b)
+        if colour is not None:
+            rgb = colour_correct(rgb, colour if isinstance(colour, dict) else load_colour(colour),
+                                 colour_strength)
     u = tetra(rgb, levels, table)
     if black is not None:                  # Canon prints exact black as k only
         u[(uniq == 0).all(1)] = black
@@ -392,14 +403,14 @@ def separate(img: np.ndarray, lut=None, ev: float = 0.0,
 def render(img: np.ndarray, scale: int, offset: tuple[int, int], shape: tuple[int, int],
            max_levels: dict[str, int] | None = None, ev: float = 0.0,
            lift_a: float = 0.0, lift_b: float = 0.0, colour=None,
-           colour_strength: float = 1.0) -> dict[str, np.ndarray]:
+           colour_strength: float = 1.0, lut=None, grid=None) -> dict[str, np.ndarray]:
     """Separate an image, place it on the device grid and dither it.
 
     scale: device dots per image pixel; offset: (y, x) dots cut from the top-left
     (the printer's margins); shape: (height, width) of the planes.
     """
-    amounts = separate(img, ev=ev, lift_a=lift_a, lift_b=lift_b, colour=colour,
-                       colour_strength=colour_strength)
+    amounts = separate(img, lut, ev=ev, lift_a=lift_a, lift_b=lift_b, colour=colour,
+                       colour_strength=colour_strength, grid=grid)
     planes = {}
     for ch, a in amounts.items():
         if not a.any():

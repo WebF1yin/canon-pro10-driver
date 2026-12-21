@@ -1,0 +1,128 @@
+"""The C filter (driver/) against the Python pipeline (tools/pro10re): byte for byte.
+
+Builds driver/rastertopro10 with make if needed; skipped without a C compiler
+or CUPS headers. Letter cases are slow (minutes, ~2 GB): PRO10_SLOW=1 runs them.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from pro10re import color, cupsraster, stream, writer  # noqa: E402
+
+DRIVER = ROOT / "driver"
+FILTER = DRIVER / "rastertopro10"
+CAP = ROOT / "captures/2026-12-20"
+SIZES = {   # template, its BJL time, page (pt), offset (dots), plane shape, table
+    "4x6": (CAP / "primaries__proplat__std__a.prn", "20261220144710", (288, 432),
+            (140, 160), (6824, 4480), ROOT / "data/canon_proplat_std_4x6.npz"),
+    "Letter": (CAP / "color_ramps__proplat__std__png-letter-hdr.prn", "20261220142952", (612, 792),
+               (140, 302), (12824, 9600), ROOT / "data/canon_proplat_std_cube9.npz"),
+}
+JOB_END = b"\x1b@<?xml"
+
+
+@pytest.fixture(scope="module")
+def filt():
+    if not shutil.which("cc") or not (Path("/usr/include/cups/raster.h").exists()):
+        pytest.skip("no C compiler or CUPS headers")
+    subprocess.run(["make", "-s", "-C", str(DRIVER)], check=True)
+    return FILTER
+
+
+def run(filt, pages, profile, settime):
+    env = dict(os.environ, PRO10_SETTIME=settime)
+    env.pop("PPD", None)
+    p = subprocess.run([str(filt), "1", "test", "test", "1", f"Profile={profile}"],
+                       input=cupsraster.raster(pages), capture_output=True, env=env, check=True)
+    return p.stdout
+
+
+def make_image(w=1200, h=1800, seed=0):
+    """White page; a noisy rainbow block; exact black, primaries, a gray ramp."""
+    rng = np.random.default_rng(seed)
+    img = np.full((h, w, 3), 255, np.uint8)
+    y, x = np.mgrid[0:700, 0:800]
+    block = np.stack([x * 255 // 800, y * 255 // 700, 255 - (x + y) * 255 // 1500], -1)
+    img[100:800, 200:1000] = np.clip(block + rng.integers(-20, 21, block.shape), 0, 255)
+    img[900:1000, 200:300] = 0
+    for i, c in enumerate([(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (0, 255, 255),
+                           (255, 0, 255), (1, 1, 1)]):
+        img[900:1000, 320 + 90 * i:400 + 90 * i] = c
+    img[1100:1200, 200:1000] = np.linspace(0, 255, 800).astype(np.uint8)[None, :, None]
+    return img
+
+
+def reference(img, size, profile):
+    tpl, _, _, offset, shape, lut_path = SIZES[size]
+    levels, chans, amount, black = color.load_lut(lut_path)
+    lut = (levels, chans, amount, amount[0, 0, 0] if black is None else black)
+    grid = color.load_grid() if profile == "HawksTune" else None
+    planes = color.render(img, 4, offset, shape, lut=lut, grid=grid)
+    return writer.build_job(tpl.read_bytes(), planes)
+
+
+def letter_image():
+    img = np.full((3300, 2550, 3), 255, np.uint8)
+    img[200:2000, 100:1300] = make_image()
+    return img
+
+
+@pytest.mark.parametrize("profile", ["Canon", "HawksTune"])
+def test_4x6_matches_reference(filt, profile):
+    img = make_image()
+    _, settime, pt, *_ = SIZES["4x6"]
+    assert run(filt, [(img, pt)], profile, settime) == reference(img, "4x6", profile)
+
+
+@pytest.mark.skipif(not os.environ.get("PRO10_SLOW"), reason="slow: set PRO10_SLOW=1")
+@pytest.mark.parametrize("profile", ["Canon", "HawksTune"])
+def test_letter_matches_reference(filt, profile):
+    img = letter_image()
+    _, settime, pt, *_ = SIZES["Letter"]
+    assert run(filt, [(img, pt)], profile, settime) == reference(img, "Letter", profile)
+
+
+def test_printable_area_raster(filt):
+    """Ghostscript renders only the printable area and says where in cupsImagingBBox."""
+    img = make_image()
+    _, settime, pt, *_ = SIZES["4x6"]
+    bbox = (9.609448, 14.173228, 278.390564, 423.609436)       # as gstoraster wrote it
+    area = img[35:35 + 1706, 40:40 + 1120]                    # 140, 160 dots = 35, 40 px
+    assert run(filt, [(area, pt, bbox)], "HawksTune", settime) == reference(img, "4x6", "HawksTune")
+
+
+def test_two_pages(filt):
+    """Page 2 repeats the page setup (no second reset), as Gutenprint does."""
+    a, b = make_image(seed=1), make_image(seed=2)[::-1].copy()
+    _, settime, pt, *_ = SIZES["4x6"]
+    got = run(filt, [(a, pt), (b, pt)], "Canon", settime)
+    ra, rb = reference(a, "4x6", "Canon"), reference(b, "4x6", "Canon")
+    setup = b"\x1b(b\x01\x00\x01"
+    want = ra[:ra.index(JOB_END)] + rb[rb.index(setup):]
+    assert got == want
+    assert len(stream.parse(got).pages) == 2
+
+
+def test_blank_page_is_canons(filt):
+    """A white page is the setup and the page end, exactly as Canon's driver sends it."""
+    canon = (CAP / "blank__proplat__std__a.prn").read_bytes()
+    settime = canon.split(b"SetTime=")[1][:14].decode()
+    white = np.full((1800, 1200, 3), 255, np.uint8)
+    assert run(filt, [(white, (288, 432))], "Canon", settime) == canon
+
+
+def test_unsupported_size_fails(filt):
+    img = np.full((2100, 1500, 3), 255, np.uint8)
+    p = subprocess.run([str(filt), "1", "u", "t", "1", ""], input=cupsraster.raster([(img, (360, 504))]),
+                       capture_output=True)
+    assert p.returncode != 0 and b"not supported" in p.stderr

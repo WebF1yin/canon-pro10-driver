@@ -471,3 +471,13 @@ regenerate byte-identical. Refit with it (the patches' rel barely move):
 Patches sent against W2's bottom chart: mean 0.07 dE76, blue 1.1 (chroma 98.1 -> 97.1,
 same hue), all others under 0.2. The wider smoothing costs blue and yellow 2.5 chroma
 each, so the narrower one ships. Pure primaries, white and black still map to themselves.
+
+## R32 — X: the whole CUPS chain, two pages (C filter)
+
+- `replays/X_cups_chain_2pages.prn`, 26691305 bytes, sha256 `c4d4313708471342…`.
+- `testimages/out/color_ramps.pdf` + `colorchecker_pair.pdf` (pdfunite) -> `cupsfilter`
+  with `driver/ppd/canon-pro10.ppd` (Ghostscript, printable-area raster) ->
+  `driver/rastertopro10`, Profile=HawksTune. First job from the C filter, and the first
+  multi-page job: page 2 repeats the page setup without a second reset (Gutenprint's
+  layout; no capture of Canon's has two pages).
+- Printed as job 58 (IPP, 2026-12-20): completed successfully.

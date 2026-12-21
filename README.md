@@ -1,11 +1,20 @@
 # Canon PIXMA PRO-10 on Linux
 
 An open-source effort to support the Canon PIXMA PRO-10 photo printer on Linux
-at full quality: all ten inks, Canon media, borderless, up to 13×19″. The
-driver work goes into [Gutenprint](https://gimp-print.sourceforge.io/); this
-repository holds the research tools, protocol notes and captures behind it.
+at full quality: all ten inks, Canon media, borderless, up to 13×19″.
 
-**Status:** environment ready, protocol capture not started. See [docs/PLAN.md](docs/PLAN.md).
+**To print, see [driver/](driver/README.md)**: a CUPS driver (filter + PPD +
+`install.sh`) that prints 4×6 and Letter in Canon's Pro Platinum mode with
+Canon's ink separation, and offers two colour profiles: Canon and Hawk's Tune
+(lighter, for budget papers).
+
+The rest of this repository is the research behind it: protocol notes, captures
+of Canon's Windows driver, the Python reference pipeline (`tools/pro10re`) and
+the colour work (`replays/LOG.md`). The long-term home for the driver is
+[Gutenprint](https://gimp-print.sourceforge.io/).
+
+**Status:** driver 0.1 prints from any program through CUPS. Next: more paper
+sizes and media modes, borderless. See [docs/PLAN.md](docs/PLAN.md).
 
 The PRO-10 already prints from Linux via driverless IPP (AirPrint), but only at
 600 dpi sRGB with a few media types. This project aims at the quality of
@@ -15,12 +24,17 @@ Canon's own driver.
 
 | Path | What |
 |---|---|
+| `driver/` | the CUPS driver: `src/rastertopro10.c`, `ppd/`, `install.sh` |
 | `docs/PLAN.md` | phases, milestones, risks, decisions |
 | `docs/PROVENANCE.md` | where knowledge may come from (read before contributing) |
 | `docs/protocol/` | what we know about the PRO-10's print language |
 | `tools/bjparse.py` | dump / stats / diff / render Canon BJ raster jobs |
 | `tools/capture_sink.py` | fake RAW printer on :9100 that saves every job |
 | `tools/send_job.sh` | send a raw job to the PRO-10 over IPP (prints!) |
+| `tools/pro10re/` | reference pipeline: parse, colour (`color.py`), job writer |
+| `tools/bake_driver_tables.py` | colour tables for the C filter (`driver/src/pro10-tables.h`) |
+| `tools/tone_fit.py`, `tools/colour_fit.py` | fit Hawk's Tune to ColorChecker photos |
+| `replays/` | test jobs we generated and printed, with `LOG.md` of results |
 | `tools/make_testimages.py` | test charts (4×6 in, 300 ppi, PNG + PDF) |
 | `tools/build-gutenprint.sh` | build `third_party/gutenprint` into `third_party/gp-install` |
 | `vm/` | Windows VM for Canon's official driver |
@@ -37,6 +51,8 @@ uv run tools/bjparse.py dump  JOB.prn     # command listing
 uv run tools/bjparse.py stats JOB.prn     # inks, levels, coverage per channel
 uv run tools/bjparse.py diff  A.prn B.prn # what changed between two settings
 uv run tools/bjparse.py render JOB.prn out/   # one PNG per ink channel
+make -C driver                            # build the CUPS filter in place
+PRO10_SLOW=1 uv run --group dev pytest tests/test_driver.py   # filter vs reference, Letter too
 tools/build-gutenprint.sh                 # (re)build Gutenprint locally
 ```
 

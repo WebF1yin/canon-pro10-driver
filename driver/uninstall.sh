@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Remove the open Canon PIXMA PRO-10 driver.
+#   sudo ./uninstall.sh [--queue NAME]    also delete that print queue
+set -eu
+queue=
+[ "${1:-}" = --queue ] && queue=${2:?--queue needs a name}
+[ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo $0 $*" >&2; exit 1; }
+[ -n "$queue" ] && lpadmin -x "$queue" && echo "Deleted queue $queue"
+serverbin=$(cups-config --serverbin 2>/dev/null || true)
+for d in "$serverbin" /usr/lib/cups /usr/libexec/cups; do
+  [ -n "$d" ] && [ -f "$d/filter/rastertopro10" ] && rm -f "$d/filter/rastertopro10" && echo "Removed $d/filter/rastertopro10"
+done
+rm -rf /usr/share/ppd/canon-pro10 && echo "Removed /usr/share/ppd/canon-pro10"
+for q in $(lpstat -v 2>/dev/null | awk '{print $3}' | tr -d ':'); do
+  if lpoptions -p "$q" 2>/dev/null | grep -q "printer-make-and-model='Canon PIXMA PRO-10, open driver"; then
+    echo "Note: queue $q still uses this driver; remove it with: sudo lpadmin -x $q"
+  fi
+done

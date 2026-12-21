@@ -20,3 +20,6 @@ testimages/out/
 # output. Local only, never pushed (docs/PROVENANCE.md).
 re/
 replays/*.prn
+
+# CUPS filter built in place (make -C driver)
+driver/rastertopro10
