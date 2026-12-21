@@ -22,8 +22,11 @@
      pro10re.color, for a photo next to the real card.
   S  P on a black surround like the card's frame (black gaps, 0.25 in black
      border, label at the top): same context for print and card in a photo.
+  T  P with the "budget" profile: the image lifted 3/4 stop (color.exposure)
+     before Canon's table, so less ink.
+  U  Exposure ladder: 13 patches in four columns lifted 0, 1/2, 3/4, 1 stop.
 
-Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J] [N] [O] [P] [S]   (default: D E) -> replays/*.prn
+Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J] [N] [O] [P] [S] [T] [U]   (default: D E) -> replays/*.prn
 Deterministic: the same inputs give the same bytes (sha256 in replays/LOG.md).
 """
 
@@ -39,6 +42,7 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pro10re import color, stream, writer  # noqa: E402
 import make_testimages  # noqa: E402
+from canon_lut import runs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 R1 = ROOT / "captures/2026-12-20/single_black__proplat__std__a.prn"
@@ -211,10 +215,30 @@ def seam_planes(name: str, label: str) -> tuple[bytes, dict[str, np.ndarray]]:
     return template, planes
 
 
-def colour_planes(img: np.ndarray, label: str, label_y: float = 5.35) -> dict[str, np.ndarray]:
+def colour_planes(img: np.ndarray, label: str, label_y: float = 5.35,
+                  ev: float = 0.0) -> dict[str, np.ndarray]:
     shape = (dev(0, 5.6)[1], WIDTH_PX)
-    planes = color.render(img, SCALE, OFFSET, shape)
+    planes = color.render(img, SCALE, OFFSET, shape, ev=ev)
     _label(planes, shape, label, label_y)
+    return planes
+
+
+LADDER_EV = [(0.0, "Canon"), (0.5, "+1/2"), (0.75, "+3/4"), (1.0, "+1")]
+
+
+def ladder_planes() -> dict[str, np.ndarray]:
+    """make_exposure_ladder with column i lifted LADDER_EV[i] stops, headed in k."""
+    img = np.asarray(make_testimages.make_exposure_ladder()).astype(np.float32)
+    cols = runs((img != 255).any(2).any(0), 5)
+    assert len(cols) == len(LADDER_EV), cols
+    for (a, b), (ev, _) in zip(cols, LADDER_EV):
+        img[:, a:b] = color.exposure(img[:, a:b], ev)
+    planes = colour_planes(img, "U  exposure ladder: Canon table, lifted (stops) per column", 5.42)
+    ppi = make_testimages.PPI
+    heads = [((a + b) / 2 / ppi - 0.03 * len(text), 0.3, text, 120) for (a, b), (_, text) in zip(cols, LADDER_EV)]
+    k = planes["k"].copy()
+    k[text_mask(k.shape, heads)] = 1
+    planes["k"] = k
     return planes
 
 
@@ -260,6 +284,16 @@ def main(argv: list[str]) -> int:
                                    "S  ColorChecker on black, Canon table", label_y=0.2)
             path, data = OUT / "S_colorchecker_black_surround.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
             check("S", data, planes)
+        elif t == "T":
+            planes = colour_planes(np.asarray(make_testimages.make_colorchecker()),
+                                   "T  ColorChecker, budget profile: Canon table, +3/4 stop",
+                                   ev=color.PROFILES["budget"])
+            path, data = OUT / "T_colorchecker_budget.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("T", data, planes)
+        elif t == "U":
+            planes = ladder_planes()
+            path, data = OUT / "U_exposure_ladder.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("U", data, planes)
         else:
             raise SystemExit(f"unknown test {t!r}")
         path.write_bytes(data)

@@ -141,6 +141,28 @@ def make_colorchecker(frame: int = 0):
     return land.rotate(90, expand=True)
 
 
+LADDER = [(243, 243, 242), (220, 220, 220), (200, 200, 200), (160, 160, 160),
+          (122, 122, 121), (85, 85, 85), (52, 52, 52),
+          (115, 82, 68), (194, 150, 130), (98, 122, 157), (87, 108, 67),
+          (214, 126, 44), (193, 90, 99)]
+LADDER_COLS = 4
+
+
+def make_exposure_ladder():
+    """Four identical columns of 13 patches (ColorChecker grays plus skin, sky,
+    foliage, orange, red). The printer test lifts each column by a different
+    exposure; this unmodified image is the on-screen reference."""
+    im, d = page()
+    w, gap, h, vgap = PPI * 3 // 4, PPI * 8 // 100, PPI // 3, PPI * 4 // 100
+    x0 = (W - (LADDER_COLS * w + (LADDER_COLS - 1) * gap)) // 2
+    y0 = PPI // 2
+    for c in range(LADDER_COLS):
+        for r, rgb in enumerate(LADDER):
+            x, y = x0 + c * (w + gap), y0 + r * (h + vgap)
+            d.rectangle([x, y, x + w - 1, y + h - 1], fill=rgb)
+    return im
+
+
 def make_single(rgb):
     im, d = page()
     x0, y0 = (W - PPI) // 2, (H - PPI) // 2
@@ -165,6 +187,7 @@ def main() -> None:
         "rgb_cube9": make_rgb_cube9(),
         "colorchecker": make_colorchecker(),
         "colorchecker_black": make_colorchecker(frame=PPI // 4),
+        "exposure_ladder": make_exposure_ladder(),
     }
     for name in ("black", "cyan", "magenta", "yellow", "red", "gray50"):
         images[f"single_{name}"] = make_single(PRIMARIES[name])

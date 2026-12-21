@@ -266,3 +266,26 @@ simultaneous contrast).
   frame, label at the top. Question: is the print darker than the card, or does it only
   look darker on white paper (simultaneous contrast, for the eye and the phone's local
   tone mapping)? Photograph S, R24 and P together next to the card.
+- Result: **printed (job 51), still dark** (photo `photos/2026-12-20_S.jpg`, points
+  `photos/points/2026-12-20_S.json`): mean dE00 16.6, mean dL* -17.5 against the card
+  in the same photo, every patch darker. The surround is not the cause: Canon's
+  recipe really prints this paper dark. (The print sat in 29% dimmer light than the
+  card here, so the magnitude is less certain than R24's.)
+- The user, by eye: our print and Canon's (R24) can't be told apart. The user has
+  always raised exposure about 3/4 stop before printing, with any driver (Canon,
+  TurboPrint, driverless IPP) and on all their papers (this 4x6 glossy, 8x10 matte,
+  11x14 semi-gloss), and asked for a profile for these papers that uses less ink.
+
+## R26 — T: ColorChecker, "budget" profile (+3/4 stop)
+
+- `replays/T_colorchecker_budget.prn`, 23292590 bytes, sha256 `4b34d03240db5ac2…`.
+- P's chart, but the image lifted 3/4 stop by `color.exposure` before Canon's table
+  (linear-light gain up to linear 0.5 = sRGB 188, then a Reinhard shoulder to white:
+  ColorChecker grays n8/n6.5/n5/n3.5 lifted 0.48/0.73/0.75/0.75 stop, against
+  R24's measured shortfall of 0.43/0.86/0.91/0.76). 12% less colour ink on the chart.
+
+## R27 — U: exposure ladder
+
+- `replays/U_exposure_ladder.prn`, 28650036 bytes, sha256 `ce27623891dca3f1…`.
+- 13 patches (7 grays, skin, sky, foliage, orange, red) in four columns lifted
+  0, 1/2, 3/4, 1 stop; on-screen reference `testimages/out/exposure_ladder.png`.

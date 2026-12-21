@@ -8,6 +8,9 @@ Prototype of Canon's colour pipeline, outside Gutenprint:
      fills first; level 2 replaces level-1 dots only above 100%.
 Each channel uses the same blue-noise tile at a different offset, so dots of
 different inks overlap about as often as chance (what Canon does for most pairs).
+
+Profiles: Canon's table can be fed a brightened image first (`ev`, see
+exposure()), the "less ink" profile for papers that print Canon's recipe too dark.
 """
 
 from __future__ import annotations
@@ -19,6 +22,43 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 LUT = ROOT / "data/canon_proplat_std_4x6.npz"
 NOISE = ROOT / "data/bluenoise128.npy"
+
+
+# Named profiles: Canon's table plus an exposure lift in stops (0 = Canon as is).
+# "budget": the user's papers (Canon budget 4x6 glossy, 8x10 matte, 11x14
+# semi-gloss) print Canon's recipe about 3/4 stop dark: the user has always raised
+# exposure 3/4 stop before printing, with any driver, and the R24 photo measures
+# Canon's grays 0.76-0.91 stop dark in the mid-tones, 0.43 in the light grays.
+PROFILES = {"canon": 0.0, "budget": 0.75}
+
+
+def srgb_to_linear(v: np.ndarray) -> np.ndarray:
+    v = np.asarray(v, np.float64) / 255
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(x: np.ndarray) -> np.ndarray:
+    x = np.clip(x, 0, 1)
+    return 255 * np.where(x <= 0.0031308, 12.92 * x, 1.055 * x ** (1 / 2.4) - 0.055)
+
+
+def exposure(rgb: np.ndarray, ev: float, knee: float = 0.5) -> np.ndarray:
+    """sRGB 0-255 (any shape) -> sRGB float, `ev` stops brighter, highlights rolled off.
+
+    Per channel in linear light, like an editor's exposure slider: x * 2**ev up to
+    the output `knee`, then a Reinhard shoulder that reaches white exactly, with the
+    gain's slope at the knee and a slope of 0.3 (ev 0.75) at white, so highlights
+    keep their separation instead of clipping. ev <= 0 returns the input.
+    """
+    if ev <= 0:
+        return np.asarray(rgb, np.float32)
+    g = 2.0 ** ev
+    t = knee / g                                   # input where the shoulder starts
+    a = g * (1 - t) / (1 - knee)                   # shoulder slope at its start, scaled
+    x = srgb_to_linear(rgb)
+    u = np.clip((x - t) / (1 - t), 0, 1)
+    y = np.where(x <= t, g * x, knee + (1 - knee) * a * u / (1 + (a - 1) * u))
+    return linear_to_srgb(y).astype(np.float32)
 
 
 def load_lut(path: Path = LUT):
@@ -105,12 +145,12 @@ def dither(amount: np.ndarray, ch: str, max_level: int = 2) -> np.ndarray:
     return out
 
 
-def separate(img: np.ndarray, lut=None) -> dict[str, np.ndarray]:
-    """RGB image (H, W, 3) uint8 -> {channel: amount (H, W) float32}."""
+def separate(img: np.ndarray, lut=None, ev: float = 0.0) -> dict[str, np.ndarray]:
+    """RGB image (H, W, 3) 0-255 -> {channel: amount (H, W) float32}; ev: exposure lift."""
     levels, chans, table, black = lut or load_lut()
     flat = img.reshape(-1, 3)
     uniq, inv = np.unique(flat, axis=0, return_inverse=True)
-    u = tetra(uniq, levels, table)
+    u = tetra(exposure(uniq, ev), levels, table)
     if black is not None:                  # Canon prints exact black as k only
         u[(uniq == 0).all(1)] = black
     amt = u[inv.ravel()].reshape(*img.shape[:2], -1)
@@ -118,13 +158,13 @@ def separate(img: np.ndarray, lut=None) -> dict[str, np.ndarray]:
 
 
 def render(img: np.ndarray, scale: int, offset: tuple[int, int], shape: tuple[int, int],
-           max_levels: dict[str, int] | None = None) -> dict[str, np.ndarray]:
+           max_levels: dict[str, int] | None = None, ev: float = 0.0) -> dict[str, np.ndarray]:
     """Separate an image, place it on the device grid and dither it.
 
     scale: device dots per image pixel; offset: (y, x) dots cut from the top-left
     (the printer's margins); shape: (height, width) of the planes.
     """
-    amounts = separate(img)
+    amounts = separate(img, ev=ev)
     planes = {}
     for ch, a in amounts.items():
         if not a.any():
