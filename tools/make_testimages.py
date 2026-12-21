@@ -2,7 +2,7 @@
 """Generate the test images used for driver captures.
 
 Every image is a 4x6 inch page at 300 ppi (1200x1800 px, sRGB, white paper)
-written as both PNG and PDF. Print the PDF at "Actual size" (no scaling) so
+written as both PNG and PDF, except `sizes` (3.5x5 in, the smallest photo size). Print the PDF at "Actual size" (no scaling) so
 pixels map predictably. Patches are kept small to save ink on real test prints.
 
   uv run tools/make_testimages.py [--outdir testimages/out]
@@ -14,6 +14,8 @@ pixels map predictably. Patches are kept small to save ink on real test prints.
   geometry         isolated dots, 1px lines, corner marks: margins, offsets, registration
   rgb_cube9        9x9x9 RGB cube (729 patches): sampling the driver's separation
   single_<colour>  one 1x1 inch patch of that colour: smallest possible print test
+  sizes            3.5x5 in: corner marks and 33 patches on the driver table's nodes
+                   (RGB 0/128/255 cube + the 9 greys), for capturing every paper size
 """
 
 from __future__ import annotations
@@ -97,6 +99,27 @@ def make_geometry():
                            (e, H - 1 - e, 1, -1), (W - 1 - e, H - 1 - e, -1, -1)]:
         d.line([(cx, cy), (cx + sx * L, cy)], fill=(0, 0, 0))
         d.line([(cx, cy), (cx, cy + sy * L)], fill=(0, 0, 0))
+    return im
+
+
+def make_sizes():
+    """Small enough to print at actual size on every paper; the patches sit on the
+    nodes of Canon's 9-level RGB table, so each capture shows which table the
+    driver uses for that size."""
+    w, h = PPI * 7 // 2, PPI * 5
+    im = Image.new("RGB", (w, h), WHITE)
+    d = ImageDraw.Draw(im)
+    e, L = PPI // 8, PPI // 4
+    for cx, cy, sx, sy in [(e, e, 1, 1), (w - 1 - e, e, -1, 1),
+                           (e, h - 1 - e, 1, -1), (w - 1 - e, h - 1 - e, -1, -1)]:
+        d.line([(cx, cy), (cx + sx * L, cy)], fill=(0, 0, 0), width=3)
+        d.line([(cx, cy), (cx, cy + sy * L)], fill=(0, 0, 0), width=3)
+    lv = (0, 128, 255)
+    colours = [(r, g, b) for r in lv for g in lv for b in lv]
+    colours += [(v, v, v) for v in (32, 64, 96, 160, 192, 224)]
+    size, gap, cols = PPI // 4, PPI // 20, 6
+    span = cols * size + (cols - 1) * gap
+    grid(d, colours, cols=cols, size=size, gap=gap, x0=(w - span) // 2, y0=(h - span) // 2)
     return im
 
 
@@ -204,6 +227,7 @@ def main() -> None:
         "colorchecker_black": make_colorchecker(frame=PPI // 4),
         "exposure_ladder": make_exposure_ladder(),
         "colorchecker_pair": make_colorchecker_pair(),
+        "sizes": make_sizes(),
     }
     for name in ("black", "cyan", "magenta", "yellow", "red", "gray50"):
         images[f"single_{name}"] = make_single(PRIMARIES[name])
