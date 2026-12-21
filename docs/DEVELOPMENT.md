@@ -66,7 +66,12 @@ STP_DATA_PATH=$GP/share/gutenprint/5.3/xml $GP/bin/testpattern < spec.txt > out.
 2. `tools/make_release.sh 0.6` builds, from the committed files (the install
    scripts, the PPD, the filters' C source, README and LICENSE):
    `dist/canon-pro10-driver-0.6.zip`, the same as `dist/canon-pro10-driver.tar.gz`
-   (fixed name, for the README's one-line install) and `dist/uninstall.sh` (for the
-   one-line uninstall). It stops if the PPD's version doesn't match.
-3. Tag the commit (`v0.6`) and attach all three to a GitHub release, marked latest:
+   (fixed name, for the README's one-line install), `dist/uninstall.sh` (for the
+   one-line uninstall) and `dist/SHA256SUMS` (of those three). It stops if the PPD's
+   version doesn't match. The release's `install.sh` gets the SHA-256 of every file
+   it installs (its `checksums=''` line) and checks them, on copies in a folder only
+   it can write, before it builds or installs anything (`./install.sh --check` only
+   checks). A file in `driver/src/` that isn't in `install.sh`'s `files=` stops the
+   build of the release.
+3. Tag the commit (`v0.6`) and attach all four to a GitHub release, marked latest:
    the one-liners download `releases/latest/download/<file>`.

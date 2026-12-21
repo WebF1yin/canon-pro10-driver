@@ -19,7 +19,7 @@ open driver** ([step 4](#install-step-by-step) below). Run the same line again t
 curl -fsSL https://github.com/WebF1yin/canon-pro10-driver/releases/latest/download/uninstall.sh | sudo sh
 ```
 
-**Version 0.6.1.** It works and is in daily use, but not every paper has been tested
+**Version 0.6.2.** It works and is in daily use, but not every paper has been tested
 yet (see [Status](#status)).
 
 ## Install step by step
@@ -36,14 +36,19 @@ tools of step 1 if they're missing).
    | Arch, EndeavourOS, Manjaro | `sudo pacman -S --needed base-devel cups` |
    | openSUSE | `sudo zypper install gcc make cups-devel` |
 
-2. **Download** `canon-pro10-driver-0.6.1.zip` from the
+2. **Download** `canon-pro10-driver-0.6.2.zip` from the
    [Releases](https://github.com/WebF1yin/canon-pro10-driver/releases) page and unzip it.
+   (To check the download, get `SHA256SUMS` from the same page and run
+   `sha256sum -c --ignore-missing SHA256SUMS`.)
 
 3. **Install the driver**: open a terminal in the unzipped folder and run
 
    ```sh
    sudo ./install.sh
    ```
+
+   It first checks every file against the checksums made when the release was
+   built, and installs nothing if one is damaged or changed.
 
 4. **Add the printer** in your system's printer settings: add the PRO-10 (on the
    network or USB), and when it asks for a driver, choose

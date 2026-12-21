@@ -13,14 +13,17 @@
 #                                           --media: its default paper, a Media Type
 #                                           keyword (PhotoProPlat if left out)
 #   ./install.sh --find                     list PRO-10 printers CUPS can see
+#   ./install.sh --check                    only check the files (see below)
 #
-# Needs a C compiler and the CUPS development headers.
+# Before anything else, the files are checked against the SHA-256 checksums that
+# tools/make_release.sh writes into a release's install.sh: a damaged or changed
+# download installs nothing. Needs a C compiler and the CUPS development headers.
 set -euf   # -f: no globbing (CUPS allows * and ? in printer names)
 
 here=$(cd "$(dirname "$0")" && pwd)
-queue= uri= media=PhotoProPlat find=
+queue= uri= media=PhotoProPlat find= check=
 
-usage() { sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case $1 in
     --queue) queue=${2:?--queue needs a name}; shift 2 ;;
@@ -29,6 +32,7 @@ while [ $# -gt 0 ]; do
     --profile) case ${2:?--profile needs Canon or HawksTune} in        # older name
                  Canon) media=PhotoProPlat ;; *) media=$2 ;; esac; shift 2 ;;
     --find) find=1; shift ;;
+    --check) check=1; shift ;;
     -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage 1 ;;
   esac
@@ -51,6 +55,33 @@ if [ -n "$find" ]; then
   echo "Or by address: ipp://PRINTER-IP:631/ipp/printer"
   exit 0
 fi
+
+# --- check the files ---------------------------------------------------------
+# What the install uses, and (in a release) each file's SHA-256, as
+# tools/make_release.sh writes them in (empty in a git checkout). The files are
+# copied to a new folder only this user can write and checked there, and the
+# install builds and installs those copies: what is checked is what is installed.
+files="src/rastertopro10.c src/commandtopro10.c src/pro10-tables.h src/pro10-sizes.h ppd/canon-pro10.ppd pro10-maintenance"
+checksums=''
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/src" "$tmp/ppd"
+for f in $files; do
+  cat "$here/$f" > "$tmp/$f" 2>/dev/null || { echo "Missing $here/$f: download the driver again." >&2; exit 1; }
+done
+if [ -n "$checksums" ]; then
+  command -v sha256sum >/dev/null || { echo "sha256sum not found (part of coreutils): can't check the files" >&2; exit 1; }
+  if ! bad=$(cd "$tmp" && printf '%s\n' "$checksums" | sha256sum -c --quiet --strict - 2>&1); then
+    echo "These files are not the ones released with this install.sh (a damaged or changed download):" >&2
+    printf '%s\n' "$bad" | sed 's/^/  /' >&2
+    echo "Nothing was installed. Download the driver again." >&2
+    exit 1
+  fi
+  echo "Checked $(printf '%s\n' "$checksums" | wc -l | tr -d ' ') files against this release's SHA-256 checksums: all match."
+else
+  echo "Not a release download (this install.sh has no checksums): files not checked."
+fi
+[ -z "$check" ] || exit 0
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo $0 $*" >&2; exit 1; }
 
@@ -84,12 +115,10 @@ EOF
     exit 1
   fi
 fi
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 echo "Building rastertopro10 and commandtopro10 ..."
 "$cc" -O2 -std=gnu99 -ffp-contract=off $(cups-config --cflags 2>/dev/null) \
-  -o "$tmp/rastertopro10" "$here/src/rastertopro10.c" $(cups-config --libs 2>/dev/null || echo -lcups)
-"$cc" -O2 -std=gnu99 -o "$tmp/commandtopro10" "$here/src/commandtopro10.c"
+  -o "$tmp/rastertopro10" "$tmp/src/rastertopro10.c" $(cups-config --libs 2>/dev/null || echo -lcups)
+"$cc" -O2 -std=gnu99 -o "$tmp/commandtopro10" "$tmp/src/commandtopro10.c"
 
 # --- install ---------------------------------------------------------------
 serverbin=$(cups-config --serverbin 2>/dev/null || true)
@@ -101,8 +130,8 @@ ppddir=/usr/share/ppd/canon-pro10
 install -d -m 0755 "$ppddir"
 install -m 0755 "$tmp/rastertopro10" "$serverbin/filter/rastertopro10"
 install -m 0755 "$tmp/commandtopro10" "$serverbin/filter/commandtopro10"
-install -m 0644 "$here/ppd/canon-pro10.ppd" "$ppddir/canon-pro10.ppd"
-install -D -m 0755 "$here/pro10-maintenance" /usr/local/bin/pro10-maintenance
+install -m 0644 "$tmp/ppd/canon-pro10.ppd" "$ppddir/canon-pro10.ppd"
+install -D -m 0755 "$tmp/pro10-maintenance" /usr/local/bin/pro10-maintenance
 echo "Installed $serverbin/filter/rastertopro10, $serverbin/filter/commandtopro10"
 echo "Installed $ppddir/canon-pro10.ppd"
 echo "Installed /usr/local/bin/pro10-maintenance (print head cleaning, nozzle check)"

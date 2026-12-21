@@ -207,6 +207,10 @@ Starts once M4 works, so findings can be tested in a working driver right away.
   PRO10_SETTIME only as 14 digits; each maintenance command once a job. uninstall.sh
   runs nothing if its download is cut short; the README's install line unpacks in a
   new temporary folder. `tests/test_security.py`.
+- Driver 0.6.2 (2026-12-21): install.sh checks the SHA-256 of every file it installs
+  (written into the release's install.sh by `tools/make_release.sh`) on private
+  copies, and builds and installs those copies; `--check` only checks. The release
+  also carries `SHA256SUMS` for its downloads.
 - **[you]** Day-to-day use of 0.6; fix what turns up, fill the gaps that matter.
 - Before the repo goes public: check it for personal details and LAN addresses
   (including git history), decide on the raw captures (open question below).
