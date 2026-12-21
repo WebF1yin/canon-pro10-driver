@@ -33,6 +33,13 @@ CUPS page, http://localhost:631): add the PRO-10 (on the network or USB), and wh
 asked for a driver, choose **"Canon PIXMA PRO-10, open driver"**. Pick the paper and
 quality in any print dialog; the printer's defaults are in its settings there too.
 
+For a PRO-10 on the network, printer settings also recommend the printer's own
+driverless modes ("IPP Everywhere", "Driverless") and list them first: those print
+at 600 dpi with a few papers and no colour control. Pick this driver instead. In
+KDE's printer settings it is listed after them as "PPD File",
+`lsb/usr/canon-pro10/canon-pro10.ppd`, or under *Manual Driver Search*: Canon.
+Over USB it is the only recommendation.
+
 To update, get the new version and run `sudo ./install.sh` again. Printers already
 set up with this driver get the new version and keep their settings.
 

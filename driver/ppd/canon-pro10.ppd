@@ -12,7 +12,11 @@
 *ModelName: "Canon PIXMA PRO-10"
 *ShortNickName: "Canon PIXMA PRO-10 (open)"
 *NickName: "Canon PIXMA PRO-10, open driver 0.5"
-*1284DeviceID: "MFG:Canon;CMD:BJL,BJRaster3,IVEC;MDL:PRO-10 series;CLS:PRINTER;DES:Canon PRO-10 series;"
+*% CMD lists URF too: the printer understands it (its own Device ID has it), and over
+*% the network (DNS-SD) URF is all it advertises. Printer setup tools (system-config-
+*% printer's matcher, used by KDE and GNOME) drop a PPD whose CMD shares nothing with
+*% the printer's, so without it this driver isn't recommended for a network PRO-10.
+*1284DeviceID: "MFG:Canon;CMD:BJL,BJRaster3,IVEC,URF;MDL:PRO-10 series;CLS:PRINTER;DES:Canon PRO-10 series;"
 *PSVersion: "(3010.000) 0"
 *LanguageLevel: "3"
 *ColorDevice: True
