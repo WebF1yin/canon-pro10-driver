@@ -83,11 +83,15 @@ if [ -n "$queue" ]; then
   lpadmin -p "$queue" -E -v "$uri" -P "$ppddir/canon-pro10.ppd" -o "Profile=$profile" \
     -D "Canon PIXMA PRO-10 (open driver)"
   echo "Added queue $queue -> $uri (colour profile $profile)"
-fi
+  cat <<EOF
 
-cat <<EOF
+Done. Print to "$queue" from any program, or: lp -d $queue photo.jpg
+EOF
+else
+  cat <<EOF
 
-Done. To add the printer yourself, choose "Canon PIXMA PRO-10, open driver" in your
-system's printer settings (or the CUPS web page, http://localhost:631), or run:
+Done. To add the printer, choose "Canon PIXMA PRO-10, open driver" in your system's
+printer settings (or the CUPS web page, http://localhost:631), or run:
   sudo lpadmin -p PRO-10 -E -v ipp://PRINTER-IP:631/ipp/printer -P $ppddir/canon-pro10.ppd
 EOF
+fi

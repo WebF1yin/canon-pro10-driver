@@ -36,6 +36,10 @@ This finds the printer on the network by itself. If it can't, give the address:
 `--uri ipp://PRINTER-IP:631/ipp/printer`. `./install.sh --find` lists the PRO-10
 printers your computer can see.
 
+CUPS 2.4 prints `lpadmin: Printer drivers are deprecated and will stop working in a
+future version of CUPS` while adding the queue. Every PPD-based driver gets it; it
+refers to CUPS 3 and doesn't affect printing.
+
 To remove it: `sudo ./uninstall.sh` (add `--queue PRO-10` to delete the queue too).
 
 ## Options
