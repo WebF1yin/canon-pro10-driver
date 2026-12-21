@@ -243,3 +243,26 @@ absolute error between shots (local tone mapping). Comparisons inside one photo
 hold; absolute comparisons with the card are approximate, and patches on white paper
 read darker than patches on the card's black frame (for the eye as well:
 simultaneous contrast).
+
+## R24 — Canon's own ColorChecker, Glossy II settings
+
+- Canon's capture, unmodified: `captures/2026-12-20/colorchecker__glossy2__std__a.prn`
+  (sha256 `95e5f2c38287a7d8…`, job 50). The user printed the chart from the VM with
+  "Photo Paper Plus Glossy II", the closest entry to their paper; this is Canon's
+  intended rendering of the card's values on that setting.
+- Decoded first: per patch Canon's Glossy II ink (4-bit level per 600-dpi pixel, read
+  as drops) is within 0.89-1.16x of its Pro Platinum ink (our P), 0.99x overall.
+  The Glossy II setting does not lighten the chart.
+- Result: **printed, dark like P** (photo `photos/2026-12-20_R24.jpg`, points
+  `photos/points/2026-12-20_R24.json`). Lighting-corrected: mean dE00 11.7 against the
+  card, mean dL* -10.9; every colour patch 6-19 L* darker and less chromatic,
+  neutral 5 at L* 35 against the card's 47 in the same photo. So the darkness of P is
+  Canon's colour science (or the surround, see R25), not our copy of it.
+
+## R25 — S: ColorChecker on a black surround
+
+- `replays/S_colorchecker_black_surround.prn`, 31562202 bytes, sha256 `c0b5f2ba3a42f3b2…`.
+- P's chart and renderer, but black gaps and a 0.25 in black border like the card's
+  frame, label at the top. Question: is the print darker than the card, or does it only
+  look darker on white paper (simultaneous contrast, for the eye and the phone's local
+  tone mapping)? Photograph S, R24 and P together next to the card.

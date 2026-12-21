@@ -20,8 +20,10 @@
   O  The same seam test on the six colour ramps.
   P  ColorChecker chart (testimages make_colorchecker) rendered by
      pro10re.color, for a photo next to the real card.
+  S  P on a black surround like the card's frame (black gaps, 0.25 in black
+     border, label at the top): same context for print and card in a photo.
 
-Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J] [N] [O] [P]   (default: D E) -> replays/*.prn
+Usage: uv run tools/make_replays.py [D] [E] [G] [H] [I] [J] [N] [O] [P] [S]   (default: D E) -> replays/*.prn
 Deterministic: the same inputs give the same bytes (sha256 in replays/LOG.md).
 """
 
@@ -209,10 +211,10 @@ def seam_planes(name: str, label: str) -> tuple[bytes, dict[str, np.ndarray]]:
     return template, planes
 
 
-def colour_planes(img: np.ndarray, label: str) -> dict[str, np.ndarray]:
+def colour_planes(img: np.ndarray, label: str, label_y: float = 5.35) -> dict[str, np.ndarray]:
     shape = (dev(0, 5.6)[1], WIDTH_PX)
     planes = color.render(img, SCALE, OFFSET, shape)
-    _label(planes, shape, label)
+    _label(planes, shape, label, label_y)
     return planes
 
 
@@ -253,6 +255,11 @@ def main(argv: list[str]) -> int:
                                    "P  ColorChecker, Canon table + blue noise")
             path, data = OUT / "P_colorchecker_canon_table.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
             check("P", data, planes)
+        elif t == "S":
+            planes = colour_planes(np.asarray(make_testimages.make_colorchecker(frame=75)),
+                                   "S  ColorChecker on black, Canon table", label_y=0.2)
+            path, data = OUT / "S_colorchecker_black_surround.prn", writer.build_job(PRIMARIES.read_bytes(), planes)
+            check("S", data, planes)
         else:
             raise SystemExit(f"unknown test {t!r}")
         path.write_bytes(data)
